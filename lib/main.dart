@@ -1,5 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'chess.dart';
+import 'clock.dart';
+import 'pgn.dart';
+import 'sfx.dart';
 
 void main() => runApp(const FxnChess());
 
@@ -41,21 +46,110 @@ class _GameState extends State<GamePage> {
   int? selected;
   bool flipped = false, animate = false;
 
-  void _reset() => setState(() {
-        game = Game();
+  ChessClock clock = ChessClock();
+  final queue = <Move>[];
+  final tick = ValueNotifier(0);
+  Timer? ticker;
+  String? flagged;
+  String? get over => flagged ?? game.result;
+
+  @override
+  void dispose() {
+    ticker?.cancel();
+    tick.dispose();
+    super.dispose();
+  }
+
+  void _load(Game g, ChessClock c) => setState(() {
+        game = g;
+        clock = c;
         selected = null;
         animate = false;
+        flagged = null;
+        queue.clear();
+        ticker?.cancel();
+        ticker = c.timed
+            ? Timer.periodic(const Duration(milliseconds: 100), (_) => _tick())
+            : null;
       });
 
+  void _reset() => _load(Game(), ChessClock(clock.base, clock.inc));
+
+  Future<void> _newGame() async {
+    final t = await showDialog<(int, int)>(
+      context: context,
+      builder: (c) => SimpleDialog(title: const Text('Thời gian'), children: [
+        for (final t in timeControls)
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(c, (t.$2, t.$3)), child: Text(t.$1)),
+      ]),
+    );
+    if (t != null && mounted) {
+      _load(Game(), ChessClock(Duration(minutes: t.$1), Duration(seconds: t.$2)));
+    }
+  }
+
+  void _tick() {
+    if (over != null || !clock.running) return;
+    tick.value++;
+    final w = game.pos.white;
+    if (clock.remaining(w, w) > Duration.zero) return;
+    setState(() {
+      flagged = game.pos.cannotWin(!w)
+          ? 'Hòa: hết giờ, đối thủ không đủ quân'
+          : '${w ? 'Đen' : 'Trắng'} thắng: đối thủ hết giờ';
+      queue.clear();
+    });
+    _finish(flagged!);
+  }
+
+  List<String> get _virtual {
+    final v = [...game.pos.board];
+    for (final m in queue) {
+      v[m.to] = v[m.from];
+      v[m.from] = '';
+    }
+    return v;
+  }
+
+  bool _premove(int from, int to) {
+    final p = _virtual[from];
+    if (p == '' || isWhite(p) == game.pos.white || !reaches(p, from, to)) return false;
+    setState(() {
+      queue.add(Move(from, to));
+      selected = null;
+    });
+    return true;
+  }
+
+  void _cancel() => setState(() {
+        queue.clear();
+        selected = null;
+      });
+
+  void _drop(int from, int to) {
+    if (over != null) return;
+    if (game.pos.legal(from).any((m) => m.to == to)) {
+      _move(from, to, false);
+    } else if (!_premove(from, to)) {
+      setState(() => selected = null);
+    }
+  }
+
   void _tap(int i) {
-    if (game.result != null) return;
-    final s = selected;
+    if (over != null) return;
+    final s = selected, w = game.pos.white;
     if (s != null && game.pos.legal(s).any((m) => m.to == i)) {
       _move(s, i, true);
-    } else {
-      final p = game.pos.board[i];
-      setState(() => selected = p != '' && isWhite(p) == game.pos.white && s != i ? i : null);
+      return;
     }
+    if (s != null && s != i && _premove(s, i)) return;
+    bool own(String p, bool white) => p != '' && isWhite(p) == white;
+    final mine = own(game.pos.board[i], w) || own(_virtual[i], !w);
+    setState(() {
+      if (!mine) queue.clear();
+      selected = mine && s != i ? i : null;
+    });
   }
 
   Future<void> _move(int from, int to, bool slide) async {
@@ -77,16 +171,47 @@ class _GameState extends State<GamePage> {
         ]),
       );
     }
-    if (move == null || !mounted) return;
+    if (move == null || !mounted || over != null) return;
+    await _commit(move, slide);
+  }
+
+  Future<void> _commit(Move m, bool slide) async {
+    final g = game, pos = g.pos, t = pos.board[m.from].toLowerCase();
+    if (clock.running && clock.remaining(pos.white, pos.white) == Duration.zero) {
+      _tick();
+      return;
+    }
+    final capture = pos.board[m.to] != '' || (t == 'p' && m.to == pos.ep);
     setState(() {
-      game.play(move!);
+      clock.press(pos.white);
+      g.play(m);
       selected = null;
       animate = slide;
     });
-    final result = game.result;
-    if (result == null) return;
+    final result = over;
+    if (result != null) return _finish(result);
+    playSfx(g.pos.inCheck
+        ? 'check'
+        : t == 'k' && (m.to - m.from).abs() == 2
+            ? 'castle'
+            : capture
+                ? 'capture'
+                : 'move');
+    if (queue.isEmpty) return;
+    final next = queue.removeAt(0), n = g.moves.length;
+    await Future.delayed(const Duration(milliseconds: 200));
+    if (!mounted || g != game || n != g.moves.length || over != null) return;
+    final legal = g.pos.legal(next.from).where((x) => x.to == next.to);
+    if (legal.isEmpty) return _cancel();
+    await _commit(legal.first, true); // first promotion option is the queen
+  }
+
+  Future<void> _finish(String result) async {
+    clock.stop();
+    queue.clear();
+    playSfx('end');
     await Future.delayed(const Duration(milliseconds: 250));
-    if (!mounted || game.result != result) return;
+    if (!mounted || over != result) return;
     showDialog(
       context: context,
       builder: (c) => AlertDialog(
@@ -106,8 +231,46 @@ class _GameState extends State<GamePage> {
     );
   }
 
+  Future<void> _menu(String action) async {
+    if (action != 'load') {
+      await Clipboard.setData(
+          ClipboardData(text: action == 'fen' ? toFen(game) : toPgn(game, over)));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã sao chép')));
+      }
+      return;
+    }
+    var input = '';
+    final text = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Nhập FEN hoặc PGN'),
+        content: TextField(maxLines: 6, onChanged: (v) => input = v),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, input), child: const Text('Nhập')),
+        ],
+      ),
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    try {
+      _load(parseGame(text), ChessClock());
+    } catch (_) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('FEN/PGN không hợp lệ')));
+    }
+  }
+
+  Widget _clock(bool white) => ValueListenableBuilder(
+        valueListenable: tick,
+        builder: (context, _, __) => Chip(
+          avatar: Icon(white == game.pos.white ? Icons.timer : Icons.timer_outlined),
+          label: Text('${white ? 'Trắng' : 'Đen'}  ${clockText(clock.remaining(white, game.pos.white))}',
+              style: Theme.of(context).textTheme.titleLarge),
+        ),
+      );
+
   Widget _board() => LayoutBuilder(builder: (context, box) {
-        final s = box.maxWidth / 8, pos = game.pos;
+        final s = box.maxWidth / 8, pos = game.pos, done = over != null;
         final last = game.moves.isEmpty ? null : game.moves.last;
         final targets = selected == null ? <int>{} : {for (final m in pos.legal(selected)) m.to};
         final check = pos.inCheck ? pos.board.indexOf(pos.white ? 'K' : 'k') : -1;
@@ -132,6 +295,9 @@ class _GameState extends State<GamePage> {
             color = Color.alphaBlend(const Color(0x66E8C547), color);
           }
           if (i == selected) color = Color.alphaBlend(const Color(0x8833A06F), color);
+          if (queue.any((m) => m.from == i || m.to == i)) {
+            color = Color.alphaBlend(const Color(0x99B0468C), color);
+          }
           if (i == check) color = const Color(0xFFD9605A);
           return ColoredBox(
             color: color,
@@ -177,7 +343,7 @@ class _GameState extends State<GamePage> {
           );
           Widget w = Draggable<int>(
             data: i,
-            maxSimultaneousDrags: white == pos.white && game.result == null ? 1 : 0,
+            maxSimultaneousDrags: done ? 0 : 1,
             onDragStarted: () => setState(() => selected = i),
             feedback: Material(type: MaterialType.transparency, child: view),
             childWhenDragging: const SizedBox.expand(),
@@ -205,10 +371,11 @@ class _GameState extends State<GamePage> {
             place(
               i,
               DragTarget<int>(
-                onAcceptWithDetails: (d) => _move(d.data, i, false),
+                onAcceptWithDetails: (d) => _drop(d.data, i),
                 builder: (_, __, ___) => GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _tap(i),
+                  onSecondaryTap: _cancel,
                   child: piece(i),
                 ),
               ),
@@ -220,10 +387,18 @@ class _GameState extends State<GamePage> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final status = game.result ??
+    final status = over ??
         '${game.pos.white ? 'Trắng' : 'Đen'} đi${game.pos.inCheck ? ' (đang bị chiếu)' : ''}';
     return Scaffold(
       appBar: AppBar(title: const Text('FxnChess'), actions: [
+        PopupMenuButton<String>(
+          onSelected: _menu,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'fen', child: Text('Sao chép FEN')),
+            PopupMenuItem(value: 'pgn', child: Text('Sao chép PGN')),
+            PopupMenuItem(value: 'load', child: Text('Nhập FEN/PGN')),
+          ],
+        ),
         IconButton(
           tooltip: 'Đổi giao diện sáng/tối',
           icon: Icon(dark ? Icons.light_mode : Icons.dark_mode),
@@ -239,7 +414,7 @@ class _GameState extends State<GamePage> {
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
               FilledButton.icon(
-                  onPressed: _reset, icon: const Icon(Icons.add), label: const Text('Ván mới')),
+                  onPressed: _newGame, icon: const Icon(Icons.add), label: const Text('Ván mới')),
               OutlinedButton.icon(
                   onPressed: () => setState(() {
                         flipped = !flipped;
@@ -252,6 +427,9 @@ class _GameState extends State<GamePage> {
                       ? null
                       : () => setState(() {
                             game.undo();
+                            clock.undo();
+                            queue.clear();
+                            flagged = null;
                             selected = null;
                             animate = false;
                           }),
@@ -263,7 +441,11 @@ class _GameState extends State<GamePage> {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: Center(child: AspectRatio(aspectRatio: 1, child: _board())),
+                child: Column(children: [
+                  if (clock.timed) _clock(flipped),
+                  Expanded(child: Center(child: AspectRatio(aspectRatio: 1, child: _board()))),
+                  if (clock.timed) _clock(!flipped),
+                ]),
               ),
             ),
             SizedBox(

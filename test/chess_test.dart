@@ -2,11 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fxnchess/chess.dart';
 import 'package:fxnchess/main.dart';
+import 'package:fxnchess/pgn.dart';
+import 'package:fxnchess/sfx.dart';
 
 int perft(Position p, int d) =>
     d == 0 ? 1 : p.legal().fold(0, (n, m) => n + perft(p.apply(m), d - 1));
 
 void main() {
+  sfxEnabled = false;
+  test('PGN/FEN round trip', () {
+    final g = parseGame('1. e4 e5 2. Nf3 {ok} Nc6 3. Bb5 (3. Bc4) a6 4. O-O *');
+    expect(g.moves.length, 7);
+    expect(toPgn(g, null), contains('3. Bb5 a6 4. O-O *'));
+    expect(toFen(parseGame(toFen(g))), toFen(g));
+  });
+
+  testWidgets('premove runs after opponent move', (tester) async {
+    await tester.pumpWidget(const FxnChess());
+    for (final i in [12, 28, 52, 36]) {
+      await tester.tap(find.byKey(ValueKey(i)));
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Trắng đi'), findsOneWidget);
+  });
+
   test('perft (move generation)', () {
     const cases = [
       (startFen, 3, 8902),

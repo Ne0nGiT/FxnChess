@@ -11,6 +11,22 @@ class Move {
   final String promo;
 }
 
+/// Geometry only, used to accept premoves.
+bool reaches(String p, int from, int to) {
+  final dr = to ~/ 8 - from ~/ 8, dc = to % 8 - from % 8;
+  final a = dr.abs(), b = dc.abs(), dir = isWhite(p) ? -1 : 1;
+  if (from == to) return false;
+  return switch (p.toLowerCase()) {
+    'n' => a * b == 2,
+    'b' => a == b,
+    'r' => a == 0 || b == 0,
+    'q' => a == b || a == 0 || b == 0,
+    'k' => (a <= 1 && b <= 1) || (a == 0 && b == 2),
+    _ => (b <= 1 && dr == dir) ||
+        (b == 0 && dr == 2 * dir && from ~/ 8 == (isWhite(p) ? 6 : 1)),
+  };
+}
+
 class Position {
   Position(this.board, this.white, this.castle, this.ep, this.half);
   final List<String> board;
@@ -154,6 +170,12 @@ class Position {
     return '${board.join(',')}|$white|$castle|${canEp ? ep : -1}';
   }
 
+  bool cannotWin(bool w) {
+    final side = [for (final p in board) if (p != '' && isWhite(p) == w) p.toLowerCase()];
+    final other = board.where((p) => p != '' && isWhite(p) != w).length;
+    return side.length == 1 || (side.length == 2 && other == 1 && side.any('nb'.contains));
+  }
+
   bool get deadMaterial {
     final rest = [
       for (var i = 0; i < 64; i++)
@@ -167,9 +189,10 @@ class Position {
 }
 
 class Game {
-  Game([String fen = startFen]) : history = [Position.fen(fen)] {
+  Game([this.start = startFen]) : history = [Position.fen(start)] {
     _keys.add(pos.key);
   }
+  final String start;
   final List<Position> history;
   final moves = <Move>[];
   final _keys = <String>[];
