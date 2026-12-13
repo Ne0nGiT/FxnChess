@@ -11,6 +11,7 @@ jobs:
         with: { channel: stable }
       - run: flutter create --platforms=android --project-name fxnchess . && rm -f test/widget_test.dart
       - run: flutter test
+      - run: mkdir -p ~/.gradle/init.d && echo 'beforeSettings { it.pluginManagement.repositories { mavenCentral(); google(); gradlePluginPortal() } }' > ~/.gradle/init.d/m.gradle
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with: { name: fxnchess-apk, path: build/app/outputs/flutter-apk/app-release.apk }
