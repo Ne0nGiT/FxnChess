@@ -1,0 +1,55 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fxnchess/chess.dart';
+import 'package:fxnchess/main.dart';
+
+int perft(Position p, int d) =>
+    d == 0 ? 1 : p.legal().fold(0, (n, m) => n + perft(p.apply(m), d - 1));
+
+void main() {
+  test('perft (move generation)', () {
+    const cases = [
+      (startFen, 3, 8902),
+      ('r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1', 2, 2039),
+      ('8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1', 3, 2812),
+      ('rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8', 2, 1486),
+    ];
+    for (final (fen, depth, nodes) in cases) {
+      expect(perft(Position.fen(fen), depth), nodes, reason: fen);
+    }
+  });
+
+  test('game results', () {
+    final mate = Game();
+    for (final m in const [Move(53, 45), Move(12, 28), Move(54, 38), Move(3, 39)]) {
+      mate.play(m);
+    }
+    expect(mate.result, 'Đen thắng: chiếu hết');
+    expect(Game('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1').result, 'Hòa: hết nước đi');
+    expect(Game('8/8/4k3/8/8/3BK3/8/8 w - - 0 1').result, 'Hòa: không đủ quân chiếu hết');
+    final fifty = Game('4k3/8/8/8/8/8/8/R3K3 w - - 99 80')..play(const Move(56, 48));
+    expect(fifty.result, 'Hòa: luật 50 nước');
+    final rep = Game();
+    for (var i = 0; i < 2; i++) {
+      for (final m in const [Move(62, 45), Move(6, 21), Move(45, 62), Move(21, 6)]) {
+        rep.play(m);
+      }
+    }
+    expect(rep.result, 'Hòa: lặp thế 3 lần');
+  });
+
+  testWidgets('phone and desktop layout, tap to move', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    for (final size in const [Size(360, 640), Size(1280, 720)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(FxnChess(key: ValueKey(size)));
+      await tester.tap(find.byKey(const ValueKey(52)));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey(36)));
+      await tester.pumpAndSettle();
+      expect(find.text('Đen đi'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+}
