@@ -38,6 +38,11 @@ class ChessClock {
     if (_past.isEmpty) _watch.stop();
   }
 
+  void restore(int whiteMs, int blackMs) {
+    _left = [Duration(milliseconds: whiteMs), Duration(milliseconds: blackMs)];
+    if (timed) _watch.start();
+  }
+
   void stop() => _watch.stop();
 }
 

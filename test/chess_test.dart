@@ -1,17 +1,33 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fxnchess/chess.dart';
 import 'package:fxnchess/engine.dart';
 import 'package:fxnchess/main.dart';
 import 'package:fxnchess/pgn.dart';
 import 'package:fxnchess/sfx.dart';
+import 'package:fxnchess/store.dart';
 
 int perft(Position p, int d) =>
     d == 0 ? 1 : p.legal().fold(0, (n, m) => n + perft(p.apply(m), d - 1));
 
 void main() {
   sfxEnabled = false;
+  test('Elo and persistence', () async {
+    final p = Profile('a');
+    expect(p.record(1200, 1), 20);
+    expect(p.record(1220, .5), 0);
+    SharedPreferences.setMockInitialValues({});
+    final a = Store();
+    await a.load();
+    a.profiles.add(p);
+    a.save();
+    final b = Store();
+    await b.load();
+    expect(b.profiles.last.elo, 1220);
+  });
+
   test('PGN/FEN round trip', () {
     final g = parseGame('1. e4 e5 2. Nf3 {ok} Nc6 3. Bb5 (3. Bc4) a6 4. O-O *');
     expect(g.moves.length, 7);

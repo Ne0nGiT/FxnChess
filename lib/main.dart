@@ -6,9 +6,16 @@ import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart';
 import 'pgn.dart';
+import 'profile_page.dart';
+import 'store.dart';
 import 'sfx.dart';
 
-void main() => runApp(const FxnChess());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await store.load();
+  sfxEnabled = store.sound;
+  runApp(const FxnChess());
+}
 
 const _glyph = {'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟'};
 
@@ -19,7 +26,7 @@ class FxnChess extends StatefulWidget {
 }
 
 class _AppState extends State<FxnChess> {
-  ThemeMode mode = ThemeMode.system;
+  ThemeMode mode = ThemeMode.values[store.theme];
   ThemeData _theme(Brightness b) =>
       ThemeData(colorSchemeSeed: const Color(0xFF3D6B86), brightness: b);
 
@@ -31,7 +38,11 @@ class _AppState extends State<FxnChess> {
         darkTheme: _theme(Brightness.dark),
         themeMode: mode,
         home: GamePage(
-          onTheme: (dark) => setState(() => mode = dark ? ThemeMode.light : ThemeMode.dark),
+          onTheme: (dark) => setState(() {
+            mode = dark ? ThemeMode.light : ThemeMode.dark;
+            store.theme = mode.index;
+            store.save();
+          }),
         ),
       );
 }
@@ -54,6 +65,9 @@ class _GameState extends State<GamePage> {
   Timer? ticker;
   String? flagged;
   final engine = Engine();
+  bool rated = true;
+  int owner = 0;
+  late final AppLifecycleListener life;
   int botElo = 0, epoch = 0; // botElo 0 = two players
   bool botWhite = false, premoveWhite = true;
   bool get botTurn => botElo > 0 && game.pos.white == botWhite;
@@ -61,7 +75,91 @@ class _GameState extends State<GamePage> {
   String? get over => flagged ?? game.result;
 
   @override
+  void initState() {
+    super.initState();
+    life = AppLifecycleListener(onInactive: _persist);
+    _restore();
+  }
+
+  void _restore() {
+    final c = store.current;
+    if (c == null) return;
+    try {
+      game = parseGame(c['pgn']);
+      botElo = c['bot'];
+      botWhite = c['white'];
+      rated = c['rated'];
+      owner = min(c['owner'] as int, store.profiles.length - 1);
+      clock = ChessClock(Duration(seconds: c['base']), Duration(seconds: c['inc']))
+        ..restore(c['left'][0], c['left'][1]);
+      flipped = botElo > 0 && botWhite;
+      if (clock.timed) {
+        ticker = Timer.periodic(const Duration(milliseconds: 100), (_) => _tick());
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) => _botMove());
+    } catch (_) {
+      store.current = null;
+    }
+  }
+
+  void _persist() {
+    if (!store.persistent) return;
+    final w = game.pos.white;
+    store.current = over != null || game.moves.isEmpty
+        ? null
+        : {
+            'pgn': toPgn(game, null),
+            'bot': botElo,
+            'white': botWhite,
+            'rated': rated,
+            'owner': owner,
+            'base': clock.base.inSeconds,
+            'inc': clock.inc.inSeconds,
+            'left': [
+              clock.remaining(true, w).inMilliseconds,
+              clock.remaining(false, w).inMilliseconds,
+            ],
+          };
+    store.save();
+  }
+
+  /// Saves a finished game and rates it. Returns the text for the result dialog.
+  String _record(String result) {
+    if (game.moves.isEmpty) return '';
+    var note = '';
+    if (botElo > 0 && rated) {
+      final score = result.startsWith('Hòa')
+          ? .5
+          : (botWhite != result.startsWith('Trắng') ? 1.0 : 0.0);
+      final p = store.profiles[owner];
+      final delta = p.record(botElo, score);
+      note = '\nElo ${p.elo} (${delta >= 0 ? '+' : ''}$delta)';
+      rated = false;
+    }
+    store.addGame(botElo > 0 ? 'Máy $botElo · $result' : result, toPgn(game, result));
+    return note;
+  }
+
+  /// Leaving a rated game after both sides moved counts as a loss.
+  void _abandon() {
+    if (botElo > 0 && rated && over == null && game.moves.length >= 2) {
+      _record('${botWhite ? 'Trắng' : 'Đen'} thắng: bỏ ván');
+    }
+  }
+
+  Future<void> _openProfile() async {
+    final pgn = await Navigator.push<String>(
+        context, MaterialPageRoute(builder: (_) => const ProfilePage()));
+    if (pgn == null || !mounted) return;
+    final saved = parseGame(pgn);
+    _abandon();
+    botElo = 0;
+    _load(saved, ChessClock());
+  }
+
+  @override
   void dispose() {
+    life.dispose();
     ticker?.cancel();
     tick.dispose();
     engine.dispose();
@@ -81,6 +179,9 @@ class _GameState extends State<GamePage> {
         ticker = c.timed
             ? Timer.periodic(const Duration(milliseconds: 100), (_) => _tick())
             : null;
+        rated = true;
+        owner = store.active;
+        _persist();
       });
 
   void _reset() {
@@ -97,7 +198,7 @@ class _GameState extends State<GamePage> {
       );
 
   Future<void> _newGame() async {
-    final elo = await _pick('Đối thủ', {
+    final elo = await _pick('Đối thủ (bỏ ván đang đấu máy = thua)', {
       '2 người chơi': 0,
       for (final e in botLevels) e == maxElo ? 'Máy: tối đa' : 'Máy: ~$e Elo': e,
     });
@@ -106,6 +207,7 @@ class _GameState extends State<GamePage> {
     if (color == null || !mounted) return;
     final t = await _pick('Thời gian', {for (final x in timeControls) x.$1: (x.$2, x.$3)});
     if (t == null || !mounted) return;
+    _abandon();
     botElo = elo;
     botWhite = color;
     _load(Game(), ChessClock(Duration(minutes: t.$1), Duration(seconds: t.$2)));
@@ -142,6 +244,8 @@ class _GameState extends State<GamePage> {
       animate = false;
       flagged = null;
       queue.clear();
+      rated = false; // take-backs make the game unrated
+      _persist();
     });
     _botMove();
   }
@@ -226,7 +330,7 @@ class _GameState extends State<GamePage> {
               onPressed: () => Navigator.pop(c, m),
               child: Text(
                 '${_glyph[m.promo]}\uFE0E  ${const {'q': 'Hậu', 'r': 'Xe', 'b': 'Tượng', 'n': 'Mã'}[m.promo]}',
-                style: const TextStyle(fontSize: 24),
+                style: const TextStyle(fontSize: 24, fontFamily: 'Pieces'),
               ),
             ),
         ]),
@@ -248,6 +352,7 @@ class _GameState extends State<GamePage> {
       g.play(m);
       selected = null;
       animate = slide;
+      _persist();
     });
     final result = over;
     if (result != null) return _finish(result);
@@ -272,13 +377,14 @@ class _GameState extends State<GamePage> {
     clock.stop();
     queue.clear();
     playSfx('end');
+    final note = _record(result);
     await Future.delayed(const Duration(milliseconds: 250));
     if (!mounted || over != result) return;
     showDialog(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Ván cờ kết thúc'),
-        content: Text(result),
+        content: Text('$result$note'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Xem bàn cờ')),
           FilledButton(
@@ -316,6 +422,7 @@ class _GameState extends State<GamePage> {
     if (text == null || text.trim().isEmpty || !mounted) return;
     try {
       final imported = parseGame(text);
+      _abandon();
       botElo = 0;
       _load(imported, ChessClock());
     } catch (_) {
@@ -396,6 +503,7 @@ class _GameState extends State<GamePage> {
                 child: Text(
                   '${_glyph[p.toLowerCase()]}\uFE0E',
                   style: TextStyle(
+                    fontFamily: 'Pieces',
                     fontSize: s * .76,
                     height: 1,
                     color: white ? Colors.white : const Color(0xFF17191C),
@@ -456,6 +564,8 @@ class _GameState extends State<GamePage> {
         '${game.pos.white ? 'Trắng' : 'Đen'} đi${game.pos.inCheck ? ' (đang bị chiếu)' : ''}';
     return Scaffold(
       appBar: AppBar(title: const Text('FxnChess'), actions: [
+        IconButton(
+            tooltip: 'Hồ sơ', icon: const Icon(Icons.person), onPressed: _openProfile),
         PopupMenuButton<String>(
           onSelected: _menu,
           itemBuilder: (_) => const [

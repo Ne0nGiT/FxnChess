@@ -1,0 +1,82 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class Profile {
+  Profile(this.name, {this.elo = 1200, this.win = 0, this.draw = 0, this.loss = 0, List<int>? history})
+      : history = history ?? [elo];
+  factory Profile.fromJson(Map<String, dynamic> j) => Profile(j['name'],
+      elo: j['elo'],
+      win: j['win'],
+      draw: j['draw'],
+      loss: j['loss'],
+      history: List<int>.from(j['history']));
+  final String name;
+  int elo, win, draw, loss;
+  final List<int> history;
+
+  /// score: 1 win, .5 draw, 0 loss. Returns the rating change.
+  int record(int opponent, double score) {
+    final k = win + draw + loss < 30 ? 40 : (elo < 2400 ? 20 : 10);
+    final expected = 1 / (1 + pow(10, (opponent - elo) / 400));
+    final before = elo;
+    elo = max(100, elo + (k * (score - expected)).round());
+    score == 1 ? win++ : (score == 0 ? loss++ : draw++);
+    history.add(elo);
+    if (history.length > 100) history.removeAt(0);
+    return elo - before;
+  }
+
+  Map<String, dynamic> toJson() =>
+      {'name': name, 'elo': elo, 'win': win, 'draw': draw, 'loss': loss, 'history': history};
+}
+
+/// Without load() everything stays in memory (used by tests).
+class Store {
+  SharedPreferences? _prefs;
+  List<Profile> profiles = [Profile('Người chơi')];
+  int active = 0, theme = 0;
+  bool sound = true;
+  List<Map<String, dynamic>> games = [];
+  Map<String, dynamic>? current;
+  Profile get profile => profiles[active];
+  bool get persistent => _prefs != null;
+
+  Future<void> load() async {
+    _prefs = await SharedPreferences.getInstance();
+    final raw = _prefs!.getString('fxn');
+    if (raw == null) return;
+    try {
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      profiles = [for (final p in j['profiles']) Profile.fromJson(p)];
+      active = j['active'];
+      theme = j['theme'];
+      sound = j['sound'];
+      games = List<Map<String, dynamic>>.from(j['games']);
+      current = j['current'];
+    } catch (_) {
+      await _prefs!.setString('fxn_backup', raw); // keep unreadable data
+    }
+  }
+
+  void addGame(String title, String pgn) {
+    final date = DateTime.now().toString().substring(0, 16);
+    games.insert(0, {'title': title, 'date': date, 'pgn': pgn});
+    if (games.length > 50) games.removeLast();
+    current = null;
+    save();
+  }
+
+  void save() => _prefs?.setString(
+      'fxn',
+      jsonEncode({
+        'profiles': profiles,
+        'active': active,
+        'theme': theme,
+        'sound': sound,
+        'games': games,
+        'current': current,
+      }));
+}
+
+final store = Store();
