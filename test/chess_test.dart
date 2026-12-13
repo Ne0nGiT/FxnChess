@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fxnchess/chess.dart';
+import 'package:fxnchess/engine.dart';
 import 'package:fxnchess/main.dart';
 import 'package:fxnchess/pgn.dart';
 import 'package:fxnchess/sfx.dart';
@@ -17,13 +19,23 @@ void main() {
     expect(toFen(parseGame(toFen(g))), toFen(g));
   });
 
-  testWidgets('premove runs after opponent move', (tester) async {
-    await tester.pumpWidget(const FxnChess());
-    for (final i in [12, 28, 52, 36]) {
-      await tester.tap(find.byKey(ValueKey(i)));
-      await tester.pump();
+  const sf = '/usr/games/stockfish';
+  test('Stockfish answers with legal moves', () async {
+    final engine = Engine()..path = sf;
+    for (final elo in [400, 1200, 2100, maxElo]) {
+      final g = Game();
+      final move = await engine.choose(g, elo);
+      expect(g.pos.legal().map(uci), contains(uci(move)), reason: '$elo');
     }
-    await tester.pump(const Duration(milliseconds: 300));
+    engine.dispose();
+  }, skip: !File(sf).existsSync());
+
+  testWidgets('queued premoves run in order', (tester) async {
+    await tester.pumpWidget(const FxnChess());
+    for (final i in [12, 28, 28, 36, 51, 35, 48, 40]) {
+      await tester.tap(find.byKey(ValueKey(i)));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     await tester.pumpAndSettle();
     expect(find.text('Trắng đi'), findsOneWidget);
   });

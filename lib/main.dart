@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'chess.dart';
 import 'clock.dart';
+import 'engine.dart';
 import 'pgn.dart';
 import 'sfx.dart';
 
@@ -51,12 +53,18 @@ class _GameState extends State<GamePage> {
   final tick = ValueNotifier(0);
   Timer? ticker;
   String? flagged;
+  final engine = Engine();
+  int botElo = 0, epoch = 0; // botElo 0 = two players
+  bool botWhite = false, premoveWhite = true;
+  bool get botTurn => botElo > 0 && game.pos.white == botWhite;
+  bool isBot(bool white) => botElo > 0 && white == botWhite;
   String? get over => flagged ?? game.result;
 
   @override
   void dispose() {
     ticker?.cancel();
     tick.dispose();
+    engine.dispose();
     super.dispose();
   }
 
@@ -67,26 +75,75 @@ class _GameState extends State<GamePage> {
         animate = false;
         flagged = null;
         queue.clear();
+        epoch++;
+        flipped = botElo > 0 && botWhite;
         ticker?.cancel();
         ticker = c.timed
             ? Timer.periodic(const Duration(milliseconds: 100), (_) => _tick())
             : null;
       });
 
-  void _reset() => _load(Game(), ChessClock(clock.base, clock.inc));
+  void _reset() {
+    _load(Game(), ChessClock(clock.base, clock.inc));
+    _botMove();
+  }
+
+  Future<T?> _pick<T>(String title, Map<String, T> options) => showDialog<T>(
+        context: context,
+        builder: (c) => SimpleDialog(title: Text(title), children: [
+          for (final o in options.entries)
+            SimpleDialogOption(onPressed: () => Navigator.pop(c, o.value), child: Text(o.key)),
+        ]),
+      );
 
   Future<void> _newGame() async {
-    final t = await showDialog<(int, int)>(
-      context: context,
-      builder: (c) => SimpleDialog(title: const Text('Thời gian'), children: [
-        for (final t in timeControls)
-          SimpleDialogOption(
-              onPressed: () => Navigator.pop(c, (t.$2, t.$3)), child: Text(t.$1)),
-      ]),
-    );
-    if (t != null && mounted) {
-      _load(Game(), ChessClock(Duration(minutes: t.$1), Duration(seconds: t.$2)));
+    final elo = await _pick('Đối thủ', {
+      '2 người chơi': 0,
+      for (final e in botLevels) e == maxElo ? 'Máy: tối đa' : 'Máy: ~$e Elo': e,
+    });
+    if (elo == null || !mounted) return;
+    final color = elo == 0 ? false : await _pick('Bạn cầm quân', {'Trắng': false, 'Đen': true});
+    if (color == null || !mounted) return;
+    final t = await _pick('Thời gian', {for (final x in timeControls) x.$1: (x.$2, x.$3)});
+    if (t == null || !mounted) return;
+    botElo = elo;
+    botWhite = color;
+    _load(Game(), ChessClock(Duration(minutes: t.$1), Duration(seconds: t.$2)));
+    _botMove();
+  }
+
+  Future<void> _botMove() async {
+    if (!botTurn || over != null) return;
+    final e = epoch, n = game.moves.length;
+    bool stale() => !mounted || e != epoch || n != game.moves.length || over != null;
+    var ms = 500 + Random().nextInt(1200);
+    if (clock.timed) ms = min(ms, clock.remaining(botWhite, botWhite).inMilliseconds ~/ 30);
+    try {
+      final wait = Future<void>.delayed(Duration(milliseconds: ms));
+      final move = await engine.choose(game, botElo);
+      await wait;
+      if (!stale()) await _commit(move, true);
+    } catch (_) {
+      if (!stale()) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Không chạy được Stockfish')));
+      }
     }
+  }
+
+  void _undo() {
+    setState(() {
+      do {
+        game.undo();
+        clock.undo();
+      } while (botTurn && game.moves.isNotEmpty);
+      epoch++;
+      selected = null;
+      animate = false;
+      flagged = null;
+      queue.clear();
+    });
+    _botMove();
   }
 
   void _tick() {
@@ -114,8 +171,11 @@ class _GameState extends State<GamePage> {
 
   bool _premove(int from, int to) {
     final p = _virtual[from];
-    if (p == '' || isWhite(p) == game.pos.white || !reaches(p, from, to)) return false;
+    if (p == '' || isWhite(p) == game.pos.white || !reaches(p, from, to) || isBot(isWhite(p))) {
+      return false;
+    }
     setState(() {
+      premoveWhite = isWhite(p);
       queue.add(Move(from, to));
       selected = null;
     });
@@ -139,13 +199,14 @@ class _GameState extends State<GamePage> {
   void _tap(int i) {
     if (over != null) return;
     final s = selected, w = game.pos.white;
-    if (s != null && game.pos.legal(s).any((m) => m.to == i)) {
+    if (!botTurn && s != null && game.pos.legal(s).any((m) => m.to == i)) {
       _move(s, i, true);
       return;
     }
     if (s != null && s != i && _premove(s, i)) return;
     bool own(String p, bool white) => p != '' && isWhite(p) == white;
-    final mine = own(game.pos.board[i], w) || own(_virtual[i], !w);
+    final mine = (!isBot(w) && own(game.pos.board[i], w)) ||
+        (!isBot(!w) && own(_virtual[i], !w));
     setState(() {
       if (!mine) queue.clear();
       selected = mine && s != i ? i : null;
@@ -197,7 +258,8 @@ class _GameState extends State<GamePage> {
             : capture
                 ? 'capture'
                 : 'move');
-    if (queue.isEmpty) return;
+    _botMove();
+    if (queue.isEmpty || g.pos.white != premoveWhite) return;
     final next = queue.removeAt(0), n = g.moves.length;
     await Future.delayed(const Duration(milliseconds: 200));
     if (!mounted || g != game || n != g.moves.length || over != null) return;
@@ -253,7 +315,9 @@ class _GameState extends State<GamePage> {
     );
     if (text == null || text.trim().isEmpty || !mounted) return;
     try {
-      _load(parseGame(text), ChessClock());
+      final imported = parseGame(text);
+      botElo = 0;
+      _load(imported, ChessClock());
     } catch (_) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('FEN/PGN không hợp lệ')));
@@ -343,7 +407,7 @@ class _GameState extends State<GamePage> {
           );
           Widget w = Draggable<int>(
             data: i,
-            maxSimultaneousDrags: done ? 0 : 1,
+            maxSimultaneousDrags: done || isBot(white) ? 0 : 1,
             onDragStarted: () => setState(() => selected = i),
             feedback: Material(type: MaterialType.transparency, child: view),
             childWhenDragging: const SizedBox.expand(),
@@ -388,6 +452,7 @@ class _GameState extends State<GamePage> {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final status = over ??
+        (botTurn ? 'Máy đang nghĩ…' : null) ??
         '${game.pos.white ? 'Trắng' : 'Đen'} đi${game.pos.inCheck ? ' (đang bị chiếu)' : ''}';
     return Scaffold(
       appBar: AppBar(title: const Text('FxnChess'), actions: [
@@ -425,14 +490,7 @@ class _GameState extends State<GamePage> {
               OutlinedButton.icon(
                   onPressed: game.moves.isEmpty
                       ? null
-                      : () => setState(() {
-                            game.undo();
-                            clock.undo();
-                            queue.clear();
-                            flagged = null;
-                            selected = null;
-                            animate = false;
-                          }),
+                      : _undo,
                   icon: const Icon(Icons.undo),
                   label: const Text('Đi lại')),
             ]),

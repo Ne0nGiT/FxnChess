@@ -10,8 +10,15 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
       - run: flutter create --platforms=android --project-name fxnchess . && rm -f test/widget_test.dart
+      - run: sudo apt-get update && sudo apt-get install -y stockfish
       - run: flutter test
+      - name: Add Stockfish 19
+        run: |
+          mkdir -p sf android/app/src/main/jniLibs/arm64-v8a
+          curl -sSfL https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz | tar xz -C sf
+          cp "$(find sf -type f -name 'stockfish*' -size +20M | head -1)" android/app/src/main/jniLibs/arm64-v8a/libstockfish.so
+          echo 'android { packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libstockfish.so" } } }' >> android/app/build.gradle.kts
       - run: mkdir -p ~/.gradle/init.d && echo 'beforeSettings { it.pluginManagement.repositories { mavenCentral(); google(); gradlePluginPortal() } }' > ~/.gradle/init.d/m.gradle
-      - run: flutter build apk --release
+      - run: flutter build apk --release --target-platform android-arm64
       - uses: actions/upload-artifact@v4
         with: { name: fxnchess-apk, path: build/app/outputs/flutter-apk/app-release.apk }

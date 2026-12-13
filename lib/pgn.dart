@@ -1,6 +1,6 @@
 import 'chess.dart';
 
-String _sq(int i) => '${'abcdefgh'[i % 8]}${8 - i ~/ 8}';
+String sq(int i) => '${'abcdefgh'[i % 8]}${8 - i ~/ 8}';
 
 String toFen(Game g) {
   final p = g.pos;
@@ -16,7 +16,7 @@ String toFen(Game g) {
   final number = int.parse(f[5]) + (g.moves.length + (f[1] == 'b' ? 1 : 0)) ~/ 2;
   final castle = p.castle.replaceAll('-', '');
   return '${rows.join('/')} ${p.white ? 'w' : 'b'} ${castle.isEmpty ? '-' : castle} '
-      '${p.ep < 0 ? '-' : _sq(p.ep)} ${p.half} $number';
+      '${p.ep < 0 ? '-' : sq(p.ep)} ${p.half} $number';
 }
 
 /// SAN without the check/mate suffix.
@@ -24,19 +24,19 @@ String _san(Position p, Move m) {
   final t = p.board[m.from].toUpperCase();
   if (t == 'K' && (m.to - m.from).abs() == 2) return m.to > m.from ? 'O-O' : 'O-O-O';
   final x = p.board[m.to] != '' || (t == 'P' && m.to == p.ep) ? 'x' : '';
-  var head = t == 'P' ? (x == '' ? '' : _sq(m.from)[0]) : t;
+  var head = t == 'P' ? (x == '' ? '' : sq(m.from)[0]) : t;
   if (t != 'P') {
     final rivals = p.legal().where(
         (o) => o.to == m.to && o.from != m.from && p.board[o.from] == p.board[m.from]);
     if (rivals.isNotEmpty) {
       head += !rivals.any((o) => o.from % 8 == m.from % 8)
-          ? _sq(m.from)[0]
+          ? sq(m.from)[0]
           : !rivals.any((o) => o.from ~/ 8 == m.from ~/ 8)
-              ? _sq(m.from)[1]
-              : _sq(m.from);
+              ? sq(m.from)[1]
+              : sq(m.from);
     }
   }
-  return '$head$x${_sq(m.to)}${m.promo == '' ? '' : '=${m.promo.toUpperCase()}'}';
+  return '$head$x${sq(m.to)}${m.promo == '' ? '' : '=${m.promo.toUpperCase()}'}';
 }
 
 String toPgn(Game g, String? over) {
@@ -95,7 +95,7 @@ Game parseGame(String text) {
     token = token.replaceAll(RegExp(r'[+#!?]'), '').replaceAll('0', 'O');
     if (token.isEmpty) continue;
     final found = g.pos.legal().where((m) =>
-        (token.startsWith('O') || token.contains(_sq(m.to))) && _san(g.pos, m) == token);
+        (token.startsWith('O') || token.contains(sq(m.to))) && _san(g.pos, m) == token);
     if (found.isEmpty) throw FormatException('PGN: $token');
     g.play(found.first);
   }
