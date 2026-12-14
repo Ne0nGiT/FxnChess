@@ -6,6 +6,7 @@ import 'package:fxnchess/analysis.dart';
 import 'package:fxnchess/chess.dart';
 import 'package:fxnchess/engine.dart';
 import 'package:fxnchess/main.dart';
+import 'package:fxnchess/online.dart';
 import 'package:fxnchess/pgn.dart';
 import 'package:fxnchess/sfx.dart';
 import 'package:fxnchess/store.dart';
@@ -60,6 +61,20 @@ void main() {
     expect((e.best, e.cp), ('a1a8', 10000));
     engine.dispose();
   }, skip: !File(sf).existsSync());
+
+  test('online parsers and rating estimate', () {
+    const cc = '{"games":[{"rules":"chess","pgn":"1. e4 {[%clk 0:03:00]} 1... e5 1-0",'
+        '"end_time":1700000000,"time_class":"blitz",'
+        '"white":{"username":"a","rating":1,"result":"win"},'
+        '"black":{"username":"b","rating":2,"result":"resigned"}},{"rules":"chess960"}]}';
+    final games = parseChessCom(cc);
+    expect(games.length, 1);
+    expect(parseGame(games.first.pgn).moves.length, 2);
+    const li = '{"variant":"standard","pgn":"1. d4 *","createdAt":1700000000000,"speed":"rapid",'
+        '"players":{"white":{"user":{"name":"a"},"rating":1},"black":{"aiLevel":3}}}\n';
+    expect(parseLichess(li).single.title, 'a (1) ½-½ Máy 3');
+    expect(estimateElo(80), 1600);
+  });
 
   testWidgets('queued premoves run in order', (tester) async {
     await tester.pumpWidget(const FxnChess());

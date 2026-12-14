@@ -61,18 +61,57 @@ class _ReviewState extends State<ReviewPage> {
           }
         });
       }
+      if (marks.isNotEmpty && (ModalRoute.of(context)?.isCurrent ?? false)) _summary();
     } catch (_) {
       if (mounted) setState(() => failed = true);
     }
   }
 
-  String _accuracy(bool white) {
-    final g = widget.game;
+  List<int> _plies(bool white) => [
+        for (var i = 0; i < marks.length; i++)
+          if (widget.game.history[i].white == white) i
+      ];
+
+  double? _average(bool white) {
     final all = [
-      for (var i = 0; i < marks.length; i++)
-        if (g.history[i].white == white) accuracy(winLoss(white, evals[i], evals[i + 1]))
+      for (final i in _plies(white)) accuracy(winLoss(white, evals[i], evals[i + 1]))
     ];
-    return all.isEmpty ? '–' : '${(all.reduce((a, b) => a + b) / all.length).toStringAsFixed(1)}%';
+    return all.isEmpty ? null : all.reduce((a, b) => a + b) / all.length;
+  }
+
+  String _accuracy(bool white) {
+    final a = _average(white);
+    return a == null ? '–' : '${a.toStringAsFixed(1)}%';
+  }
+
+  String _rating(bool white) =>
+      _plies(white).length < 10 ? '–' : '~${estimateElo(_average(white)!)}';
+
+  void _summary() {
+    TableRow row(String label, String w, String b, [Color? color]) => TableRow(children: [
+          for (final text in [label, w, b])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text(text, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+            ),
+        ]);
+    String count(Mark k, bool white) => '${_plies(white).where((i) => marks[i] == k).length}';
+    showDialog(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Tổng kết'),
+        content: SingleChildScrollView(
+          child: Table(columnWidths: const {0: FlexColumnWidth(2.4)}, children: [
+            row('', 'Trắng', 'Đen'),
+            row('Chính xác', _accuracy(true), _accuracy(false)),
+            row('Elo ước tính', _rating(true), _rating(false)),
+            for (final k in Mark.values)
+              row(k.label, count(k, true), count(k, false), Color(k.color)),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Đóng'))],
+      ),
+    );
   }
 
   Widget _board(Position p, Move? last) => AspectRatio(
@@ -133,7 +172,12 @@ class _ReviewState extends State<ReviewPage> {
         onPressed: to == ply || to < 0 || to > n ? null : () => setState(() => ply = to),
         icon: Icon(icon));
     return Scaffold(
-      appBar: AppBar(title: const Text('Phân tích ván')),
+      appBar: AppBar(title: const Text('Phân tích ván'), actions: [
+        IconButton(
+            tooltip: 'Tổng kết',
+            icon: const Icon(Icons.summarize),
+            onPressed: evals.length > n && marks.isNotEmpty ? _summary : null),
+      ]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(8),

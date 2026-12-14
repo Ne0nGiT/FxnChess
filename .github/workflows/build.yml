@@ -12,6 +12,7 @@ jobs:
       - run: flutter create --platforms=android --project-name fxnchess . && rm -f test/widget_test.dart
       - run: sudo apt-get update && sudo apt-get install -y stockfish
       - run: flutter test
+      - run: sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' android/app/src/main/AndroidManifest.xml
       - name: Add Stockfish 19
         run: |
           mkdir -p sf android/app/src/main/jniLibs/arm64-v8a

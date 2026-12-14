@@ -33,6 +33,19 @@ double winChance(int cp) => 100 / (1 + exp(-0.00368208 * cp));
 double accuracy(double loss) =>
     (103.1668 * exp(-0.04354 * loss) - 3.1669).clamp(0, 100).toDouble();
 
+/// Rough rating guess from accuracy; not Chess.com's formula.
+int estimateElo(double acc) {
+  const points = [(0, 100), (50, 400), (60, 700), (70, 1100), (80, 1600), (90, 2300), (95, 2700), (100, 3000)];
+  for (var i = 1; i < points.length; i++) {
+    final (a1, e1) = points[i];
+    if (acc <= a1) {
+      final (a0, e0) = points[i - 1];
+      return ((e0 + (e1 - e0) * (acc - a0) / (a1 - a0)) / 50).round() * 50;
+    }
+  }
+  return 3000;
+}
+
 /// Win chance lost by the player who moved.
 double winLoss(bool white, Eval before, Eval after) {
   final sign = white ? 1 : -1;

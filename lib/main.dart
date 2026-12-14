@@ -6,6 +6,7 @@ import 'analysis.dart';
 import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart';
+import 'import_page.dart';
 import 'pgn.dart';
 import 'profile_page.dart';
 import 'review_page.dart';
@@ -130,7 +131,8 @@ class _GameState extends State<GamePage> {
   String _record(String result) {
     if (game.moves.isEmpty) return '';
     var note = '';
-    if (botElo > 0 && rated) {
+    final counted = botElo > 0 && rated;
+    if (counted) {
       final score = result.startsWith('Hòa')
           ? .5
           : (botWhite != result.startsWith('Trắng') ? 1.0 : 0.0);
@@ -139,7 +141,7 @@ class _GameState extends State<GamePage> {
       note = '\nElo ${p.elo} (${delta >= 0 ? '+' : ''}$delta)';
       rated = false;
     }
-    store.addGame(botElo > 0 ? 'Máy $botElo · $result' : result, toPgn(game, result));
+    store.addGame(botElo > 0 ? 'Máy $botElo · $result' : result, toPgn(game, result), counted);
     return note;
   }
 
@@ -153,7 +155,16 @@ class _GameState extends State<GamePage> {
   Future<void> _openProfile() async {
     final pgn = await Navigator.push<String>(
         context, MaterialPageRoute(builder: (_) => const ProfilePage()));
-    if (pgn == null || !mounted) return;
+    if (pgn != null && mounted) _loadSaved(pgn);
+  }
+
+  Future<void> _openOnline() async {
+    final pgn = await Navigator.push<String>(
+        context, MaterialPageRoute(builder: (_) => ImportPage(engine)));
+    if (pgn != null && mounted) _loadSaved(pgn);
+  }
+
+  void _loadSaved(String pgn) {
     final saved = parseGame(pgn);
     _abandon();
     botElo = 0;
@@ -445,6 +456,7 @@ class _GameState extends State<GamePage> {
 
   Future<void> _menu(String action) async {
     if (action == 'eval') return _toggleEval();
+    if (action == 'online') return _openOnline();
     if (action != 'load') {
       await Clipboard.setData(
           ClipboardData(text: action == 'fen' ? toFen(game) : toPgn(game, over)));
@@ -621,6 +633,7 @@ class _GameState extends State<GamePage> {
           onSelected: _menu,
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'eval', child: Text('Bật/tắt thanh lợi thế')),
+            PopupMenuItem(value: 'online', child: Text('Tải ván Chess.com/Lichess')),
             PopupMenuItem(value: 'fen', child: Text('Sao chép FEN')),
             PopupMenuItem(value: 'pgn', child: Text('Sao chép PGN')),
             PopupMenuItem(value: 'load', child: Text('Nhập FEN/PGN')),

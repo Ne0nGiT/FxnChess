@@ -39,6 +39,7 @@ class Store {
   bool sound = true;
   List<Map<String, dynamic>> games = [];
   Map<String, dynamic>? current;
+  Map<String, String> users = {};
   Profile get profile => profiles[active];
   bool get persistent => _prefs != null;
 
@@ -54,14 +55,15 @@ class Store {
       sound = j['sound'];
       games = List<Map<String, dynamic>>.from(j['games']);
       current = j['current'];
+      users = Map<String, String>.from(j['users'] ?? {});
     } catch (_) {
       await _prefs!.setString('fxn_backup', raw); // keep unreadable data
     }
   }
 
-  void addGame(String title, String pgn) {
+  void addGame(String title, String pgn, bool rated) {
     final date = DateTime.now().toString().substring(0, 16);
-    games.insert(0, {'title': title, 'date': date, 'pgn': pgn});
+    games.insert(0, {'title': title, 'date': date, 'pgn': pgn, 'rated': rated});
     if (games.length > 50) games.removeLast();
     current = null;
     save();
@@ -76,6 +78,7 @@ class Store {
         'sound': sound,
         'games': games,
         'current': current,
+        'users': users,
       }));
 }
 

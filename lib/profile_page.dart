@@ -60,7 +60,11 @@ class _ProfileState extends State<ProfilePage> {
         Text('Ván đã lưu', style: theme.textTheme.titleMedium),
         for (final g in store.games)
           ListTile(
-            title: Text(g['title']),
+            // Red = not counted for Elo. Old bot games have no flag.
+            title: Text(g['title'],
+                style: (g['rated'] ?? (g['title'] as String).startsWith('Máy'))
+                    ? null
+                    : const TextStyle(color: Colors.red)),
             subtitle: Text(g['date']),
             onTap: () => Navigator.pop(context, g['pgn'] as String),
           ),
