@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'memes.dart';
+import 'sfx.dart';
 import 'skins.dart';
 import 'store.dart';
 
@@ -38,6 +40,45 @@ class _ShopState extends State<ShopPage> {
         ),
       );
 
+  List<Widget> _pack(MemePack pack) {
+    final owned = pack.price == 0 || store.owned.contains(pack.id);
+    return [
+      ListTile(
+        title: Text(pack.name),
+        subtitle: Text(owned ? 'Đã có' : '${pack.price} xu'),
+        trailing: owned
+            ? null
+            : FilledButton.tonal(
+                onPressed: () {
+                  if (!store.buy(pack.id, pack.price)) return;
+                  setState(() {});
+                  store.save();
+                },
+                child: const Text('Mua')),
+      ),
+      for (final sound in pack.sounds.entries)
+        CheckboxListTile(
+          title: Text(sound.value),
+          secondary: IconButton(
+              icon: const Icon(Icons.play_arrow), onPressed: () => playMeme(sound.key)),
+          value: store.loadout.contains(sound.key),
+          onChanged: owned
+              ? (_) {
+                  if (!store.toggleSound(sound.key)) return;
+                  setState(() {});
+                  store.save();
+                }
+              : null,
+        ),
+    ];
+  }
+
+  @override
+  void dispose() {
+    stopMeme();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = Theme.of(context).textTheme.titleMedium;
@@ -54,6 +95,8 @@ class _ShopState extends State<ShopPage> {
         for (final b in boardThemes)
           _item(b.id, b.name, b.price, boardTheme.id == b.id, _preview(b, pieceSet),
               () => store.board = b.id),
+        Text('Meme soundboard (${store.loadout.length}/${Store.maxLoadout})', style: title),
+        for (final pack in memePacks) ..._pack(pack),
       ]),
     );
   }

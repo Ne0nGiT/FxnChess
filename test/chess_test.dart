@@ -83,6 +83,14 @@ void main() {
     expect(s.coins, 999999999 - 1000);
   });
 
+  test('soundboard holds at most 10', () {
+    final s = Store()..loadout = [];
+    for (var i = 0; i < 12; i++) {
+      s.toggleSound('$i');
+    }
+    expect(s.loadout.length, Store.maxLoadout);
+  });
+
   testWidgets('queued premoves run in order', (tester) async {
     await tester.pumpWidget(const FxnChess());
     for (final i in [12, 28, 28, 36, 51, 35, 48, 40]) {

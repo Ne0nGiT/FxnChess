@@ -7,6 +7,7 @@ import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart';
 import 'import_page.dart';
+import 'memes.dart';
 import 'pgn.dart';
 import 'profile_page.dart';
 import 'review_page.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await store.load();
   sfxEnabled = store.sound;
+  await initAudio();
   runApp(const FxnChess());
 }
 
@@ -671,6 +673,7 @@ class _GameState extends State<GamePage> {
                   icon: const Icon(Icons.undo),
                   label: const Text('Đi lại')),
             ]),
+            SoundPanel(), // not const: must rebuild after visiting the shop
           ]);
           return Flex(direction: wide ? Axis.horizontal : Axis.vertical, children: [
             Expanded(
@@ -686,7 +689,7 @@ class _GameState extends State<GamePage> {
             ),
             SizedBox(
               width: wide ? 240 : null,
-              child: Padding(padding: const EdgeInsets.all(12), child: controls),
+              child: SingleChildScrollView(padding: const EdgeInsets.all(12), child: controls),
             ),
           ]);
         }),

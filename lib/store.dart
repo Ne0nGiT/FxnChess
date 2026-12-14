@@ -44,6 +44,17 @@ class Store {
   Set<String> owned = {};
   String board = 'b_slate', pieces = 'p_basic';
 
+  static const maxLoadout = 10;
+  List<String> loadout = ['sac_rook', 'sac_queen_org', 'sac_queen_new'];
+
+  /// False when the soundboard is already full.
+  bool toggleSound(String id) {
+    if (loadout.remove(id)) return true;
+    if (loadout.length >= maxLoadout) return false;
+    loadout.add(id);
+    return true;
+  }
+
   bool buy(String id, int price) {
     if (price == 0 || owned.contains(id)) return true;
     if (coins < price) return false;
@@ -71,6 +82,7 @@ class Store {
       owned = Set<String>.from(j['owned'] ?? []);
       board = j['board'] ?? board;
       pieces = j['pieces'] ?? pieces;
+      loadout = List<String>.from(j['loadout'] ?? loadout);
     } catch (_) {
       await _prefs!.setString('fxn_backup', raw); // keep unreadable data
     }
@@ -98,6 +110,7 @@ class Store {
         'owned': owned.toList(),
         'board': board,
         'pieces': pieces,
+        'loadout': loadout,
       }));
 }
 
