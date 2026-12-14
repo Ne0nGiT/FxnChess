@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'analysis.dart';
 import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart';
 import 'pgn.dart';
 import 'profile_page.dart';
+import 'review_page.dart';
 import 'store.dart';
 import 'sfx.dart';
 
@@ -17,7 +19,6 @@ Future<void> main() async {
   runApp(const FxnChess());
 }
 
-const _glyph = {'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟'};
 
 class FxnChess extends StatefulWidget {
   const FxnChess({super.key});
@@ -65,7 +66,9 @@ class _GameState extends State<GamePage> {
   Timer? ticker;
   String? flagged;
   final engine = Engine();
-  bool rated = true;
+  bool rated = true, showEval = false;
+  Eval? eval;
+  String evalKey = '';
   int owner = 0;
   late final AppLifecycleListener life;
   int botElo = 0, epoch = 0; // botElo 0 = two players
@@ -179,7 +182,7 @@ class _GameState extends State<GamePage> {
         ticker = c.timed
             ? Timer.periodic(const Duration(milliseconds: 100), (_) => _tick())
             : null;
-        rated = true;
+        rated = !showEval;
         owner = store.active;
         _persist();
       });
@@ -329,7 +332,7 @@ class _GameState extends State<GamePage> {
             SimpleDialogOption(
               onPressed: () => Navigator.pop(c, m),
               child: Text(
-                '${_glyph[m.promo]}\uFE0E  ${const {'q': 'Hậu', 'r': 'Xe', 'b': 'Tượng', 'n': 'Mã'}[m.promo]}',
+                '${glyph[m.promo]}\uFE0E  ${const {'q': 'Hậu', 'r': 'Xe', 'b': 'Tượng', 'n': 'Mã'}[m.promo]}',
                 style: const TextStyle(fontSize: 24, fontFamily: 'Pieces'),
               ),
             ),
@@ -387,6 +390,12 @@ class _GameState extends State<GamePage> {
         content: Text('$result$note'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Xem bàn cờ')),
+          TextButton(
+              onPressed: () {
+                Navigator.pop(c);
+                _review();
+              },
+              child: const Text('Phân tích')),
           FilledButton(
             onPressed: () {
               Navigator.pop(c);
@@ -399,7 +408,43 @@ class _GameState extends State<GamePage> {
     );
   }
 
+  Future<void> _updateEval(String key) async {
+    try {
+      final value = await engine.analyse(game, game.moves.length);
+      if (mounted && key == evalKey) setState(() => eval = value);
+    } catch (_) {
+      // The bot path already reports engine failures.
+    }
+  }
+
+  void _toggleEval() {
+    final unrate = !showEval && botElo > 0 && rated && over == null;
+    setState(() {
+      showEval = !showEval;
+      eval = null;
+      evalKey = '';
+      if (unrate) rated = false;
+      _persist();
+    });
+    if (unrate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ván này không tính Elo nữa')));
+    }
+  }
+
+  void _review() {
+    if (botElo > 0 && rated && over == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Đấu xong rồi mới phân tích được')));
+      return;
+    }
+    final copy = Game(game.start);
+    game.moves.forEach(copy.play);
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewPage(copy, engine)));
+  }
+
   Future<void> _menu(String action) async {
+    if (action == 'eval') return _toggleEval();
     if (action != 'load') {
       await Clipboard.setData(
           ClipboardData(text: action == 'fen' ? toFen(game) : toPgn(game, over)));
@@ -501,7 +546,7 @@ class _GameState extends State<GamePage> {
               color: Colors.transparent,
               child: Center(
                 child: Text(
-                  '${_glyph[p.toLowerCase()]}\uFE0E',
+                  '${glyph[p.toLowerCase()]}\uFE0E',
                   style: TextStyle(
                     fontFamily: 'Pieces',
                     fontSize: s * .76,
@@ -558,17 +603,24 @@ class _GameState extends State<GamePage> {
 
   @override
   Widget build(BuildContext context) {
+    final key = '$epoch:${game.moves.length}';
+    if (showEval && key != evalKey) {
+      evalKey = key;
+      _updateEval(key);
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
     final status = over ??
         (botTurn ? 'Máy đang nghĩ…' : null) ??
         '${game.pos.white ? 'Trắng' : 'Đen'} đi${game.pos.inCheck ? ' (đang bị chiếu)' : ''}';
     return Scaffold(
       appBar: AppBar(title: const Text('FxnChess'), actions: [
+        IconButton(tooltip: 'Phân tích', icon: const Icon(Icons.insights), onPressed: _review),
         IconButton(
             tooltip: 'Hồ sơ', icon: const Icon(Icons.person), onPressed: _openProfile),
         PopupMenuButton<String>(
           onSelected: _menu,
           itemBuilder: (_) => const [
+            PopupMenuItem(value: 'eval', child: Text('Bật/tắt thanh lợi thế')),
             PopupMenuItem(value: 'fen', child: Text('Sao chép FEN')),
             PopupMenuItem(value: 'pgn', child: Text('Sao chép PGN')),
             PopupMenuItem(value: 'load', child: Text('Nhập FEN/PGN')),
@@ -610,6 +662,7 @@ class _GameState extends State<GamePage> {
               child: Padding(
                 padding: const EdgeInsets.all(8),
                 child: Column(children: [
+                  if (showEval) EvalBar(eval),
                   if (clock.timed) _clock(flipped),
                   Expanded(child: Center(child: AspectRatio(aspectRatio: 1, child: _board()))),
                   if (clock.timed) _clock(!flipped),

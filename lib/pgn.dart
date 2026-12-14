@@ -20,7 +20,7 @@ String toFen(Game g) {
 }
 
 /// SAN without the check/mate suffix.
-String _san(Position p, Move m) {
+String san(Position p, Move m) {
   final t = p.board[m.from].toUpperCase();
   if (t == 'K' && (m.to - m.from).abs() == 2) return m.to > m.from ? 'O-O' : 'O-O-O';
   final x = p.board[m.to] != '' || (t == 'P' && m.to == p.ep) ? 'x' : '';
@@ -56,7 +56,7 @@ String toPgn(Game g, String? over) {
     if (p.white) out.write('$number. ');
     if (!p.white && i == 0) out.write('$number... ');
     final mark = !next.inCheck ? '' : next.legal().isEmpty ? '#' : '+';
-    out.write('${_san(p, g.moves[i])}$mark ');
+    out.write('${san(p, g.moves[i])}$mark ');
     if (!p.white) number++;
   }
   return '$out$result';
@@ -95,7 +95,7 @@ Game parseGame(String text) {
     token = token.replaceAll(RegExp(r'[+#!?]'), '').replaceAll('0', 'O');
     if (token.isEmpty) continue;
     final found = g.pos.legal().where((m) =>
-        (token.startsWith('O') || token.contains(sq(m.to))) && _san(g.pos, m) == token);
+        (token.startsWith('O') || token.contains(sq(m.to))) && san(g.pos, m) == token);
     if (found.isEmpty) throw FormatException('PGN: $token');
     g.play(found.first);
   }

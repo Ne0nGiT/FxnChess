@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:fxnchess/analysis.dart';
 import 'package:fxnchess/chess.dart';
 import 'package:fxnchess/engine.dart';
 import 'package:fxnchess/main.dart';
@@ -43,6 +44,20 @@ void main() {
       final move = await engine.choose(g, elo);
       expect(g.pos.legal().map(uci), contains(uci(move)), reason: '$elo');
     }
+    engine.dispose();
+  }, skip: !File(sf).existsSync());
+
+  test('move marks', () {
+    final p = Game().pos;
+    const m = Move(52, 36);
+    expect(classify(p, m, const Eval(best: 'e2e4'), const Eval(), null), Mark.best);
+    expect(classify(p, m, const Eval(best: 'd2d4'), const Eval(cp: -400), null), Mark.blunder);
+  });
+
+  test('analyse finds mate in one', () async {
+    final engine = Engine()..path = sf;
+    final e = await engine.analyse(Game('6k1/5ppp/8/8/8/8/8/R6K w - - 0 1'), 0);
+    expect((e.best, e.cp), ('a1a8', 10000));
     engine.dispose();
   }, skip: !File(sf).existsSync());
 
