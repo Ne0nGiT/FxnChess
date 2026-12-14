@@ -10,6 +10,7 @@ import 'package:fxnchess/online.dart';
 import 'package:fxnchess/pgn.dart';
 import 'package:fxnchess/sfx.dart';
 import 'package:fxnchess/store.dart';
+import 'package:fxnchess/vfx.dart';
 
 int perft(Position p, int d) =>
     d == 0 ? 1 : p.legal().fold(0, (n, m) => n + perft(p.apply(m), d - 1));
@@ -89,6 +90,19 @@ void main() {
       s.toggleSound('$i');
     }
     expect(s.loadout.length, Store.maxLoadout);
+  });
+
+  testWidgets('checkmate plays the animation, then the result', (tester) async {
+    await tester.pumpWidget(const FxnChess());
+    for (final i in [53, 45, 12, 28, 54, 38, 3, 39]) {
+      await tester.tap(find.byKey(ValueKey(i)));
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byType(MateVfx), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(find.text('Ván cờ kết thúc'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('queued premoves run in order', (tester) async {

@@ -14,6 +14,7 @@ import 'review_page.dart';
 import 'shop_page.dart';
 import 'skins.dart';
 import 'store.dart';
+import 'vfx.dart';
 import 'sfx.dart';
 
 Future<void> main() async {
@@ -74,6 +75,7 @@ class _GameState extends State<GamePage> {
   bool rated = true, showEval = false;
   Eval? eval;
   String evalKey = '';
+  bool mate = false; // checkmate animation is showing
   String? sourcePgn; // keeps player names for review
   int owner = 0;
   late final AppLifecycleListener life;
@@ -206,6 +208,7 @@ class _GameState extends State<GamePage> {
             : null;
         rated = !showEval;
         sourcePgn = null;
+        mate = false;
         owner = store.active;
         _persist();
       });
@@ -269,6 +272,7 @@ class _GameState extends State<GamePage> {
       selected = null;
       animate = false;
       flagged = null;
+      mate = false;
       queue.clear();
       rated = false; // take-backs make the game unrated
       _persist();
@@ -405,7 +409,9 @@ class _GameState extends State<GamePage> {
     queue.clear();
     playSfx('end');
     final note = _record(result);
-    await Future.delayed(const Duration(milliseconds: 250));
+    final animated = result.endsWith(': chiếu hết') && store.vfx != 'v_none';
+    if (animated) setState(() => mate = true);
+    await Future.delayed(Duration(milliseconds: animated ? 2600 : 250));
     if (!mounted || over != result) return;
     showDialog(
       context: context,
@@ -516,6 +522,8 @@ class _GameState extends State<GamePage> {
         final last = game.moves.isEmpty ? null : game.moves.last;
         final targets = selected == null ? <int>{} : {for (final m in pos.legal(selected)) m.to};
         final check = pos.inCheck ? pos.board.indexOf(pos.white ? 'K' : 'k') : -1;
+        final checkers = mate && check >= 0 ? pos.checkers() : const <int>[];
+        final attacker = checkers.contains(last?.to) ? last!.to : checkers.firstOrNull;
         final slide = <int, int>{};
         if (animate && last != null) {
           slide[last.to] = last.from;
@@ -563,7 +571,9 @@ class _GameState extends State<GamePage> {
 
         Widget piece(int i) {
           final p = pos.board[i];
-          if (p == '') return const SizedBox.expand();
+          if (p == '' || (attacker != null && (i == attacker || i == check))) {
+            return const SizedBox.expand();
+          }
           final white = isWhite(p);
           final view = SizedBox(
             width: s,
@@ -597,7 +607,7 @@ class _GameState extends State<GamePage> {
 
         // Sliding pieces go last so they paint on top.
         final order = [for (var i = 0; i < 64; i++) if (!slide.containsKey(i)) i, ...slide.keys];
-        return Stack(children: [
+        return Stack(clipBehavior: Clip.none, children: [
           for (var i = 0; i < 64; i++) place(i, square(i)),
           for (final i in order)
             place(
@@ -612,6 +622,19 @@ class _GameState extends State<GamePage> {
                 ),
               ),
               key: ValueKey(i),
+            ),
+          if (attacker != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: MateVfx(
+                  id: store.vfx,
+                  size: s,
+                  from: at(attacker),
+                  to: at(check),
+                  attacker: pos.board[attacker],
+                  king: pos.board[check],
+                ),
+              ),
             ),
         ]);
       });

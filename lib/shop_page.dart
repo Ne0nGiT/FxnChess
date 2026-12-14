@@ -3,6 +3,7 @@ import 'memes.dart';
 import 'sfx.dart';
 import 'skins.dart';
 import 'store.dart';
+import 'vfx.dart';
 
 class ShopPage extends StatefulWidget {
   const ShopPage({super.key});
@@ -37,6 +38,24 @@ class _ShopState extends State<ShopPage> {
                   store.save();
                 },
           child: Text(equipped ? 'Đang dùng' : (price == 0 || store.owned.contains(id) ? 'Dùng' : 'Mua')),
+        ),
+      );
+
+  void _demo(String id) => showDialog(
+        context: context,
+        builder: (_) => Dialog(
+          child: Container(
+            width: 240,
+            height: 240,
+            color: Color(boardTheme.dark),
+            child: MateVfx(
+                id: id,
+                size: 48,
+                from: const Offset(24, 168),
+                to: const Offset(144, 48),
+                attacker: 'Q',
+                king: 'k'),
+          ),
         ),
       );
 
@@ -95,6 +114,17 @@ class _ShopState extends State<ShopPage> {
         for (final b in boardThemes)
           _item(b.id, b.name, b.price, boardTheme.id == b.id, _preview(b, pieceSet),
               () => store.board = b.id),
+        Text('Hiệu ứng chiếu hết', style: title),
+        for (final v in vfxList)
+          _item(
+              v.id,
+              v.name,
+              v.price,
+              store.vfx == v.id,
+              v.id == 'v_none'
+                  ? const Icon(Icons.block)
+                  : IconButton(icon: const Icon(Icons.play_circle), onPressed: () => _demo(v.id)),
+              () => store.vfx = v.id),
         Text('Meme soundboard (${store.loadout.length}/${Store.maxLoadout})', style: title),
         for (final pack in memePacks) ..._pack(pack),
       ]),

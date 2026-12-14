@@ -45,6 +45,7 @@ class Store {
   String board = 'b_slate', pieces = 'p_basic';
 
   static const maxLoadout = 10;
+  String vfx = 'v_launch';
   List<String> loadout = ['sac_rook', 'sac_queen_org', 'sac_queen_new'];
 
   /// False when the soundboard is already full.
@@ -82,6 +83,7 @@ class Store {
       owned = Set<String>.from(j['owned'] ?? []);
       board = j['board'] ?? board;
       pieces = j['pieces'] ?? pieces;
+      vfx = j['vfx'] ?? vfx;
       loadout = List<String>.from(j['loadout'] ?? loadout);
     } catch (_) {
       await _prefs!.setString('fxn_backup', raw); // keep unreadable data
@@ -110,6 +112,7 @@ class Store {
         'owned': owned.toList(),
         'board': board,
         'pieces': pieces,
+        'vfx': vfx,
         'loadout': loadout,
       }));
 }

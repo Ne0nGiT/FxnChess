@@ -67,6 +67,16 @@ class Position {
     return false;
   }
 
+  /// Squares of the pieces giving check.
+  List<int> checkers() {
+    final king = board.indexOf(white ? 'K' : 'k');
+    final other = Position(board, !white, '', -1, 0);
+    return [
+      for (var i = 0; i < 64; i++)
+        if (other._pseudo(i).any((m) => m.to == king)) i
+    ];
+  }
+
   bool get inCheck => attacked(board.indexOf(white ? 'K' : 'k'), !white);
 
   List<Move> _pseudo(int from) {
