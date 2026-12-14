@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'analysis.dart';
 import 'chess.dart';
 import 'engine.dart';
+import 'online.dart';
+import 'skins.dart';
 import 'pgn.dart';
 
-const glyph = {'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟'};
 
 class EvalBar extends StatelessWidget {
   const EvalBar(this.eval, {super.key});
@@ -27,7 +28,8 @@ class EvalBar extends StatelessWidget {
 }
 
 class ReviewPage extends StatefulWidget {
-  const ReviewPage(this.game, this.engine, {super.key});
+  const ReviewPage(this.game, this.engine, {this.pgn, super.key});
+  final String? pgn;
   final Game game;
   final Engine engine;
   @override
@@ -39,11 +41,44 @@ class _ReviewState extends State<ReviewPage> {
   final marks = <Mark>[];
   int ply = 0;
   bool failed = false;
+  late final tags = {
+    for (final m in RegExp(r'\[(\w+) "([^"]*)"\]').allMatches(widget.pgn ?? '')) m[1]!: m[2]!
+  };
+  final avatars = <bool, String>{}; // keyed by "is White"
 
   @override
   void initState() {
     super.initState();
     _run();
+    _loadAvatars();
+  }
+
+  /// Only Chess.com has profile pictures; Lichess shows initials.
+  Future<void> _loadAvatars() async {
+    if (!(tags['Site']?.contains('Chess.com') ?? false)) return;
+    for (final white in [true, false]) {
+      final url = await fetchAvatar(tags[white ? 'White' : 'Black'] ?? '');
+      if (!mounted) return;
+      if (url != null) setState(() => avatars[white] = url);
+    }
+  }
+
+  Widget _player(bool white) {
+    final key = white ? 'White' : 'Black', side = white ? '⚪ Trắng' : '⚫ Đen';
+    final tag = tags[key] ?? '', elo = tags['${key}Elo'], url = avatars[white];
+    final name = tag.isEmpty || tag == '?' ? (white ? 'Trắng' : 'Đen') : tag;
+    return Row(children: [
+      CircleAvatar(
+        radius: 16,
+        foregroundImage: url == null ? null : NetworkImage(url),
+        onForegroundImageError: url == null ? null : (_, __) {},
+        child: Text(name[0].toUpperCase()),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+          child: Text(elo == null ? name : '$name ($elo)', overflow: TextOverflow.ellipsis)),
+      Text(side),
+    ]);
   }
 
   Future<void> _run() async {
@@ -126,19 +161,10 @@ class _ReviewState extends State<ReviewPage> {
                 ColoredBox(
                   color: i == last?.from || i == last?.to
                       ? const Color(0xFFC9C27A)
-                      : Color((i ~/ 8 + i % 8).isEven ? 0xFFDEE3E6 : 0xFF7B98A8),
-                  child: Center(
-                    child: Text(
-                      glyph[p.board[i].toLowerCase()] ?? '',
-                      style: TextStyle(
-                        fontFamily: 'Pieces',
-                        fontSize: box.maxWidth / 8 * .76,
-                        height: 1,
-                        color: isWhite(p.board[i]) ? Colors.white : const Color(0xFF17191C),
-                        shadows: const [Shadow(blurRadius: 2, color: Color(0xFF777777))],
-                      ),
-                    ),
-                  ),
+                      : Color((i ~/ 8 + i % 8).isEven ? boardTheme.light : boardTheme.dark),
+                  child: p.board[i] == ''
+                      ? null
+                      : Center(child: pieceText(p.board[i], box.maxWidth / 8 * .76)),
                 ),
             ],
           ),
@@ -185,7 +211,9 @@ class _ReviewState extends State<ReviewPage> {
             if (!failed && evals.length <= n) LinearProgressIndicator(value: evals.length / (n + 1)),
             Text('Độ chính xác · Trắng ${_accuracy(true)} · Đen ${_accuracy(false)}'),
             EvalBar(ply < evals.length ? evals[ply] : null),
+            _player(false),
             Expanded(child: Center(child: _board(g.history[ply], ply > 0 ? g.moves[ply - 1] : null))),
+            _player(true),
             _info(),
             Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               nav(Icons.first_page, 0),

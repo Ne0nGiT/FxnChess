@@ -10,6 +10,8 @@ import 'import_page.dart';
 import 'pgn.dart';
 import 'profile_page.dart';
 import 'review_page.dart';
+import 'shop_page.dart';
+import 'skins.dart';
 import 'store.dart';
 import 'sfx.dart';
 
@@ -70,6 +72,7 @@ class _GameState extends State<GamePage> {
   bool rated = true, showEval = false;
   Eval? eval;
   String evalKey = '';
+  String? sourcePgn; // keeps player names for review
   int owner = 0;
   late final AppLifecycleListener life;
   int botElo = 0, epoch = 0; // botElo 0 = two players
@@ -169,6 +172,12 @@ class _GameState extends State<GamePage> {
     _abandon();
     botElo = 0;
     _load(saved, ChessClock());
+    sourcePgn = pgn;
+  }
+
+  Future<void> _openShop() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const ShopPage()));
+    if (mounted) setState(() {});
   }
 
   @override
@@ -194,6 +203,7 @@ class _GameState extends State<GamePage> {
             ? Timer.periodic(const Duration(milliseconds: 100), (_) => _tick())
             : null;
         rated = !showEval;
+        sourcePgn = null;
         owner = store.active;
         _persist();
       });
@@ -364,6 +374,7 @@ class _GameState extends State<GamePage> {
     setState(() {
       clock.press(pos.white);
       g.play(m);
+      sourcePgn = null;
       selected = null;
       animate = slide;
       _persist();
@@ -451,12 +462,13 @@ class _GameState extends State<GamePage> {
     }
     final copy = Game(game.start);
     game.moves.forEach(copy.play);
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewPage(copy, engine)));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewPage(copy, engine, pgn: sourcePgn)));
   }
 
   Future<void> _menu(String action) async {
     if (action == 'eval') return _toggleEval();
     if (action == 'online') return _openOnline();
+    if (action == 'shop') return _openShop();
     if (action != 'load') {
       await Clipboard.setData(
           ClipboardData(text: action == 'fen' ? toFen(game) : toPgn(game, over)));
@@ -518,7 +530,7 @@ class _GameState extends State<GamePage> {
             key: key, left: at(i).dx, top: at(i).dy, width: s, height: s, child: child);
 
         Widget square(int i) {
-          var color = (i ~/ 8 + i % 8).isEven ? const Color(0xFFDEE3E6) : const Color(0xFF7B98A8);
+          var color = Color((i ~/ 8 + i % 8).isEven ? boardTheme.light : boardTheme.dark);
           if (i == last?.from || i == last?.to) {
             color = Color.alphaBlend(const Color(0x66E8C547), color);
           }
@@ -556,18 +568,7 @@ class _GameState extends State<GamePage> {
             height: s,
             child: ColoredBox(
               color: Colors.transparent,
-              child: Center(
-                child: Text(
-                  '${glyph[p.toLowerCase()]}\uFE0E',
-                  style: TextStyle(
-                    fontFamily: 'Pieces',
-                    fontSize: s * .76,
-                    height: 1,
-                    color: white ? Colors.white : const Color(0xFF17191C),
-                    shadows: [Shadow(blurRadius: 2, color: white ? Colors.black : Colors.white54)],
-                  ),
-                ),
-              ),
+              child: Center(child: pieceText(p, s * .76)),
             ),
           );
           Widget w = Draggable<int>(
@@ -634,6 +635,7 @@ class _GameState extends State<GamePage> {
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'eval', child: Text('Bật/tắt thanh lợi thế')),
             PopupMenuItem(value: 'online', child: Text('Tải ván Chess.com/Lichess')),
+            PopupMenuItem(value: 'shop', child: Text('Cửa hàng')),
             PopupMenuItem(value: 'fen', child: Text('Sao chép FEN')),
             PopupMenuItem(value: 'pgn', child: Text('Sao chép PGN')),
             PopupMenuItem(value: 'load', child: Text('Nhập FEN/PGN')),

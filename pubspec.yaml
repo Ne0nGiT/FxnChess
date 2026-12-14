@@ -19,3 +19,6 @@ flutter:
     - family: Pieces
       fonts:
         - asset: assets/fonts/pieces.ttf
+    - family: Serif
+      fonts:
+        - asset: assets/fonts/serif.ttf

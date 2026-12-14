@@ -1,0 +1,1 @@
+serif.ttf: subset of GNU FreeFont FreeSerif, GPLv3+ with font embedding exception (gnu.org/software/freefont).

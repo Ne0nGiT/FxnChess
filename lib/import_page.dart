@@ -53,7 +53,7 @@ class _ImportState extends State<ImportPage> {
     try {
       final game = parseGame(pgn);
       if (review) {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewPage(game, widget.engine)));
+        Navigator.push(context, MaterialPageRoute(builder: (_) => ReviewPage(game, widget.engine, pgn: pgn)));
       } else {
         Navigator.pop(context, pgn);
       }

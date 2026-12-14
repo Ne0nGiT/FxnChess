@@ -76,6 +76,13 @@ void main() {
     expect(estimateElo(80), 1600);
   });
 
+  test('buying charges once', () {
+    final s = Store();
+    s.buy('b_wood', 1000);
+    s.buy('b_wood', 1000);
+    expect(s.coins, 999999999 - 1000);
+  });
+
   testWidgets('queued premoves run in order', (tester) async {
     await tester.pumpWidget(const FxnChess());
     for (final i in [12, 28, 28, 36, 51, 35, 48, 40]) {

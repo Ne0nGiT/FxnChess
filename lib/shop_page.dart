@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'skins.dart';
+import 'store.dart';
+
+class ShopPage extends StatefulWidget {
+  const ShopPage({super.key});
+  @override
+  State<ShopPage> createState() => _ShopState();
+}
+
+class _ShopState extends State<ShopPage> {
+  Widget _preview(BoardTheme board, PieceSet set) => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final (i, p) in ['K', 'q', 'N', 'p'].indexed)
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            color: Color(i.isEven ? board.light : board.dark),
+            child: pieceText(p, 24, set),
+          ),
+      ]);
+
+  Widget _item(String id, String name, int price, bool equipped, Widget preview,
+          VoidCallback equip) =>
+      ListTile(
+        leading: preview,
+        title: Text(name),
+        subtitle: Text(price == 0 || store.owned.contains(id) ? 'Đã có' : '$price xu'),
+        trailing: FilledButton.tonal(
+          onPressed: equipped
+              ? null
+              : () {
+                  if (!store.buy(id, price)) return;
+                  setState(equip);
+                  store.save();
+                },
+          child: Text(equipped ? 'Đang dùng' : (price == 0 || store.owned.contains(id) ? 'Dùng' : 'Mua')),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Theme.of(context).textTheme.titleMedium;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Cửa hàng'), actions: [
+        Padding(padding: const EdgeInsets.all(16), child: Text('🪙 ${store.coins}')),
+      ]),
+      body: ListView(padding: const EdgeInsets.all(8), children: [
+        Text('Bộ quân', style: title),
+        for (final s in pieceSets)
+          _item(s.id, s.name, s.price, pieceSet.id == s.id, _preview(boardTheme, s),
+              () => store.pieces = s.id),
+        Text('Bàn cờ', style: title),
+        for (final b in boardThemes)
+          _item(b.id, b.name, b.price, boardTheme.id == b.id, _preview(b, pieceSet),
+              () => store.board = b.id),
+      ]),
+    );
+  }
+}

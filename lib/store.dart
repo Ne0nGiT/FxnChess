@@ -40,6 +40,17 @@ class Store {
   List<Map<String, dynamic>> games = [];
   Map<String, dynamic>? current;
   Map<String, String> users = {};
+  int coins = 999999999; // unlimited dev currency
+  Set<String> owned = {};
+  String board = 'b_slate', pieces = 'p_basic';
+
+  bool buy(String id, int price) {
+    if (price == 0 || owned.contains(id)) return true;
+    if (coins < price) return false;
+    coins -= price;
+    owned.add(id);
+    return true;
+  }
   Profile get profile => profiles[active];
   bool get persistent => _prefs != null;
 
@@ -56,6 +67,10 @@ class Store {
       games = List<Map<String, dynamic>>.from(j['games']);
       current = j['current'];
       users = Map<String, String>.from(j['users'] ?? {});
+      coins = j['coins'] ?? coins;
+      owned = Set<String>.from(j['owned'] ?? []);
+      board = j['board'] ?? board;
+      pieces = j['pieces'] ?? pieces;
     } catch (_) {
       await _prefs!.setString('fxn_backup', raw); // keep unreadable data
     }
@@ -79,6 +94,10 @@ class Store {
         'games': games,
         'current': current,
         'users': users,
+        'coins': coins,
+        'owned': owned.toList(),
+        'board': board,
+        'pieces': pieces,
       }));
 }
 

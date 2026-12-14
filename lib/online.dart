@@ -55,6 +55,16 @@ List<RemoteGame> parseLichess(String body) {
   ];
 }
 
+Future<String?> fetchAvatar(String user) async {
+  if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(user)) return null;
+  try {
+    final url = Uri.parse('https://api.chess.com/pub/player/${user.toLowerCase()}');
+    return jsonDecode(await _get(url, 'application/json'))['avatar'] as String?;
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<List<RemoteGame>> fetchGames(bool lichess, String user) async {
   if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(user)) throw 'Tên không hợp lệ';
   if (lichess) {
