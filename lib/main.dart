@@ -594,7 +594,7 @@ class _GameState extends State<GamePage> {
           final from = slide[i];
           if (from != null) {
             w = TweenAnimationBuilder<Offset>(
-              key: ValueKey(game.moves.length),
+              key: ValueKey("slide${game.moves.length}"),
               tween: Tween(begin: at(from) - at(i), end: Offset.zero),
               duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
