@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart' show uci;
+import 'memes.dart';
 import 'sfx.dart';
 import 'skins.dart';
 import 'store.dart';
+import 'vfx.dart';
 
 class OnlinePage extends StatefulWidget {
   const OnlinePage({super.key});
@@ -16,7 +18,7 @@ class OnlinePage extends StatefulWidget {
 }
 
 class _OnlineState extends State<OnlinePage> {
-  late final url = TextEditingController(text: store.users['server'] ?? '');
+  late final url = TextEditingController(text: store.users['server'] ?? 'fxnchess.onrender.com');
   final room = TextEditingController();
   final controls = timeControls.where((t) => t.$2 > 0).toList();
   late var control = controls[2];
@@ -26,7 +28,8 @@ class _OnlineState extends State<OnlinePage> {
   List<int> left = [0, 0];
   final since = Stopwatch();
   bool? white; // null until a match starts
-  bool over = false, connecting = false, closed = false;
+  bool over = false, connecting = false, closed = false, muted = false;
+  String? mateVfx; // winner's checkmate animation
   String status = '', opponent = '';
   int? selected;
   bool get playing => white != null && !over;
@@ -69,7 +72,7 @@ class _OnlineState extends State<OnlinePage> {
       store.users['server'] = url.text.trim();
       store.save();
       s.listen(_receive, onDone: _lost, onError: (_) {});
-      _send({'t': 'hello', 'name': store.profile.name, 'token': store.users['token']});
+      _send({'t': 'hello', 'name': store.profile.name, 'token': store.users['token'], 'vfx': store.vfx});
     } catch (_) {
       status = 'Không kết nối được';
       if (playing) Future.delayed(const Duration(seconds: 3), _connect);
@@ -109,6 +112,7 @@ class _OnlineState extends State<OnlinePage> {
           game = Game();
           left = [m['base'] * 1000, m['base'] * 1000];
           over = false;
+          mateVfx = null;
           selected = null;
           status = '';
         case 'state':
@@ -131,6 +135,13 @@ class _OnlineState extends State<OnlinePage> {
           status = '${m['result']}\nElo ${m['elo']} (${d >= 0 ? '+' : ''}$d)';
           store.users['token'] = m['token'];
           store.save();
+          final id = m['vfx'] as String?;
+          if ((m['result'] as String).endsWith(': chiếu hết') && id != null) {
+            mateVfx = vfxList.any((v) => v.id == id) ? id : 'v_launch';
+          }
+        case 'sound':
+          final meme = '${m['id']}';
+          if (!muted && memePacks.any((p) => p.sounds.containsKey(meme))) playMeme(meme);
         case 'error':
           status = m['message'];
       }
@@ -167,34 +178,59 @@ class _OnlineState extends State<OnlinePage> {
   Widget _board() => AspectRatio(
         aspectRatio: 1,
         child: LayoutBuilder(builder: (context, box) {
-          final targets = selected == null ? <int>{} : {for (final m in game.pos.legal(selected)) m.to};
+          final s = box.maxWidth / 8, pos = game.pos;
+          final targets = selected == null ? <int>{} : {for (final m in pos.legal(selected)) m.to};
           final last = game.moves.isEmpty ? null : game.moves.last;
-          return GridView.count(
-            crossAxisCount: 8,
-            padding: EdgeInsets.zero,
-            physics: const NeverScrollableScrollPhysics(),
-            children: [
-              for (var v = 0; v < 64; v++)
-                Builder(builder: (_) {
-                  final i = white == false ? 63 - v : v, p = game.pos.board[i];
-                  var color =
-                      Color((i ~/ 8 + i % 8).isEven ? boardTheme.light : boardTheme.dark);
-                  if (i == last?.from || i == last?.to) {
-                    color = Color.alphaBlend(const Color(0x66E8C547), color);
-                  }
-                  if (i == selected || targets.contains(i)) {
-                    color = Color.alphaBlend(const Color(0x8833A06F), color);
-                  }
-                  return GestureDetector(
-                    onTap: () => _tap(i),
-                    child: ColoredBox(
-                      color: color,
-                      child: p == '' ? null : Center(child: pieceText(p, box.maxWidth / 8 * .76)),
-                    ),
-                  );
-                }),
-            ],
-          );
+          final king = pos.board.indexOf(pos.white ? 'K' : 'k');
+          final checkers = mateVfx != null && mateVfx != 'v_none' ? pos.checkers() : const <int>[];
+          final attacker = checkers.contains(last?.to) ? last!.to : checkers.firstOrNull;
+          Offset at(int i) {
+            final v = white == false ? 63 - i : i;
+            return Offset(v % 8 * s, v ~/ 8 * s);
+          }
+
+          return Stack(clipBehavior: Clip.none, children: [
+            GridView.count(
+              crossAxisCount: 8,
+              padding: EdgeInsets.zero,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var v = 0; v < 64; v++)
+                  Builder(builder: (_) {
+                    final i = white == false ? 63 - v : v, p = pos.board[i];
+                    var color =
+                        Color((i ~/ 8 + i % 8).isEven ? boardTheme.light : boardTheme.dark);
+                    if (i == last?.from || i == last?.to) {
+                      color = Color.alphaBlend(const Color(0x66E8C547), color);
+                    }
+                    if (i == selected || targets.contains(i)) {
+                      color = Color.alphaBlend(const Color(0x8833A06F), color);
+                    }
+                    final hidden = attacker != null && (i == attacker || i == king);
+                    return GestureDetector(
+                      onTap: () => _tap(i),
+                      child: ColoredBox(
+                        color: color,
+                        child: p == '' || hidden ? null : Center(child: pieceText(p, s * .76)),
+                      ),
+                    );
+                  }),
+              ],
+            ),
+            if (attacker != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: MateVfx(
+                    id: mateVfx!,
+                    size: s,
+                    from: at(attacker),
+                    to: at(king),
+                    attacker: pos.board[attacker],
+                    king: pos.board[king],
+                  ),
+                ),
+              ),
+          ]);
         }),
       );
 
@@ -239,7 +275,12 @@ class _OnlineState extends State<OnlinePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Chơi online')),
+        appBar: AppBar(title: const Text('Chơi online'), actions: [
+          IconButton(
+              tooltip: 'Tắt/bật meme của đối thủ',
+              icon: Icon(muted ? Icons.volume_off : Icons.volume_up),
+              onPressed: () => setState(() => muted = !muted)),
+        ]),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(8),
@@ -257,6 +298,14 @@ class _OnlineState extends State<OnlinePage> {
                 _clock(!white!),
                 Expanded(child: Center(child: _board())),
                 _clock(white!),
+                if (playing)
+                  SoundPanel(
+                    ids: store.loadout.take(5).toList(), // online matches allow 5 slots
+                    onPlay: (id) {
+                      playMeme(id);
+                      _send({'t': 'sound', 'id': id});
+                    },
+                  ),
               ] else
                 const Spacer(),
               if (playing)

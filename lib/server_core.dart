@@ -18,6 +18,8 @@ class _Player {
   WebSocket? socket;
   DateTime lost = DateTime.now();
   _Match? match;
+  String vfx = 'v_launch';
+  DateTime lastSound = DateTime(0);
   void send(Map<String, Object?> message) => socket?.add(jsonEncode(message));
 }
 
@@ -29,6 +31,7 @@ class _Match {
   final bool rated;
   final ChessClock clock;
   final game = Game();
+  final sounds = <String, Set<String>>{}; // distinct sounds used per player
   final started = DateTime.now();
   late Timer timer;
 
@@ -49,8 +52,9 @@ class _Match {
 }
 
 class GameServer {
-  GameServer(this.secret);
+  GameServer(this.secret, {this.soundGap = const Duration(milliseconds: 1500)});
   final String secret;
+  final Duration soundGap;
   final _random = Random.secure();
   final _players = <String, _Player>{};
   final _queue = <(_Player, int, int, DateTime)>[];
@@ -102,6 +106,7 @@ class GameServer {
     final p = _players.putIfAbsent(id, () => _Player(id, elo, games));
     final name = '${m['name'] ?? 'Khách'}';
     p.name = name.substring(0, min(20, name.length));
+    p.vfx = _id(m['vfx']) ?? 'v_launch';
     final old = p.socket;
     p.socket = socket;
     old?.close();
@@ -151,6 +156,8 @@ class GameServer {
             : p == match.white ? 'Đen thắng: Trắng đầu hàng' : 'Trắng thắng: Đen đầu hàng');
       } else if (m['t'] == 'move') {
         _move(match, p, '${m['m']}');
+      } else if (m['t'] == 'sound') {
+        _sound(match, p, _id(m['id']));
       }
       return;
     }
@@ -176,6 +183,22 @@ class GameServer {
           _start(room.$1, p, room.$2, room.$3, false); // private rooms are unrated
         }
     }
+  }
+
+  String? _id(Object? value) =>
+      value is String && RegExp(r'^[a-z0-9_]{1,30}$').hasMatch(value) ? value : null;
+
+  /// At most 5 distinct sounds per player per match, rate limited, relayed to the opponent.
+  void _sound(_Match match, _Player p, String? id) {
+    final now = DateTime.now();
+    if (id == null || now.difference(p.lastSound) < soundGap) return;
+    final used = match.sounds.putIfAbsent(p.id, () => {});
+    if (!used.contains(id) && used.length >= 5) {
+      return p.send({'t': 'error', 'message': 'Chỉ được dùng 5 âm thanh mỗi trận'});
+    }
+    used.add(id);
+    p.lastSound = now;
+    (p == match.white ? match.black : match.white).send({'t': 'sound', 'id': id});
   }
 
   /// Same time control; the accepted rating gap grows while waiting.
@@ -261,8 +284,16 @@ class GameServer {
         ..elo += other
         ..games += 1;
     }
+    final winner = result.startsWith('Trắng') ? white : (result.startsWith('Đen') ? black : null);
     for (final (p, d) in [(white, change), (black, other)]) {
-      p.send({'t': 'over', 'result': result, 'elo': p.elo, 'delta': d, 'token': _token(p)});
+      p.send({
+        't': 'over',
+        'result': result,
+        'elo': p.elo,
+        'delta': d,
+        'token': _token(p),
+        'vfx': winner?.vfx, // both players watch the winner's checkmate animation
+      });
     }
   }
 }

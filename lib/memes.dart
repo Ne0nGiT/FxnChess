@@ -29,7 +29,9 @@ String memeName(String id) =>
 
 /// Collapsible in-game panel with the equipped sounds.
 class SoundPanel extends StatefulWidget {
-  const SoundPanel({super.key});
+  const SoundPanel({this.ids, this.onPlay, super.key});
+  final List<String>? ids; // defaults to the equipped sounds
+  final void Function(String)? onPlay;
   @override
   State<SoundPanel> createState() => _SoundPanelState();
 }
@@ -49,9 +51,11 @@ class _SoundPanelState extends State<SoundPanel> {
             constraints: const BoxConstraints(maxHeight: 130),
             child: SingleChildScrollView(
               child: Wrap(spacing: 6, runSpacing: 4, alignment: WrapAlignment.center, children: [
-                for (final id in store.loadout)
-                  ActionChip(label: Text(memeName(id)), onPressed: () => playMeme(id)),
-                if (store.loadout.isEmpty)
+                for (final id in widget.ids ?? store.loadout)
+                  ActionChip(
+                      label: Text(memeName(id)),
+                      onPressed: () => (widget.onPlay ?? playMeme)(id)),
+                if ((widget.ids ?? store.loadout).isEmpty)
                   const Text('Chưa trang bị âm thanh, vào Cửa hàng để chọn')
                 else
                   const ActionChip(

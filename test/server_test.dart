@@ -15,7 +15,7 @@ Future<Map<String, dynamic>> next(Client c, String type) async {
 
 void main() {
   test('server validates moves and rates the match', () async {
-    final server = GameServer('0123456789abcdef');
+    final server = GameServer('0123456789abcdef', soundGap: Duration.zero);
     final http = await server.serve(0);
     Future<Client> join(String name) async {
       final socket = await WebSocket.connect('ws://127.0.0.1:${http.port}');
@@ -30,6 +30,13 @@ void main() {
     final startA = await next(a, 'start');
     await next(b, 'start');
     final white = startA['white'] == true ? a : b, black = white == a ? b : a;
+    for (var i = 1; i <= 6; i++) {
+      white.socket.add(jsonEncode({'t': 'sound', 'id': 'meme_$i'}));
+    }
+    for (var i = 1; i <= 5; i++) {
+      expect((await next(black, 'sound'))['id'], 'meme_$i');
+    }
+    expect((await next(white, 'error'))['message'], contains('5'));
     black.socket.add(jsonEncode({'t': 'move', 'm': 'e7e5'})); // not Black's turn
     const moves = ['f2f3', 'e7e5', 'g2g4', 'd8h4'];
     for (var i = 0; i < moves.length; i++) {
@@ -39,6 +46,8 @@ void main() {
     final over = await next(white, 'over');
     expect(over['result'], 'Đen thắng: chiếu hết');
     expect(over['delta'], -20);
+    expect(over['vfx'], 'v_launch');
+    expect(black.inbox.where((m) => m['t'] == 'sound'), isEmpty); // the 6th was refused
     expect((await next(black, 'over'))['elo'], 1220);
     await a.socket.close();
     await b.socket.close();

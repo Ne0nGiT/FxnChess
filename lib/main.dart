@@ -166,6 +166,9 @@ class _GameState extends State<GamePage> {
     if (pgn != null && mounted) _loadSaved(pgn);
   }
 
+  Future<void> _openPlay() =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const OnlinePage()));
+
   Future<void> _openOnline() async {
     final pgn = await Navigator.push<String>(
         context, MaterialPageRoute(builder: (_) => ImportPage(engine)));
@@ -477,10 +480,7 @@ class _GameState extends State<GamePage> {
   Future<void> _menu(String action) async {
     if (action == 'eval') return _toggleEval();
     if (action == 'online') return _openOnline();
-    if (action == 'play') {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => const OnlinePage()));
-      return;
-    }
+    if (action == 'play') return _openPlay();
     if (action == 'shop') return _openShop();
     if (action != 'load') {
       await Clipboard.setData(
@@ -686,6 +686,13 @@ class _GameState extends State<GamePage> {
                 style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.tertiary,
+                      foregroundColor: Theme.of(context).colorScheme.onTertiary),
+                  onPressed: _openPlay,
+                  icon: const Icon(Icons.public),
+                  label: const Text('Chơi online')),
               FilledButton.icon(
                   onPressed: _newGame, icon: const Icon(Icons.add), label: const Text('Ván mới')),
               OutlinedButton.icon(
