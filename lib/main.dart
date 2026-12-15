@@ -8,6 +8,7 @@ import 'clock.dart';
 import 'engine.dart';
 import 'import_page.dart';
 import 'memes.dart';
+import 'online_page.dart';
 import 'pgn.dart';
 import 'profile_page.dart';
 import 'review_page.dart';
@@ -476,6 +477,10 @@ class _GameState extends State<GamePage> {
   Future<void> _menu(String action) async {
     if (action == 'eval') return _toggleEval();
     if (action == 'online') return _openOnline();
+    if (action == 'play') {
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => const OnlinePage()));
+      return;
+    }
     if (action == 'shop') return _openShop();
     if (action != 'load') {
       await Clipboard.setData(
@@ -661,6 +666,7 @@ class _GameState extends State<GamePage> {
             PopupMenuItem(value: 'eval', child: Text('Bật/tắt thanh lợi thế')),
             PopupMenuItem(value: 'online', child: Text('Tải ván Chess.com/Lichess')),
             PopupMenuItem(value: 'shop', child: Text('Cửa hàng')),
+            PopupMenuItem(value: 'play', child: Text('Chơi online')),
             PopupMenuItem(value: 'fen', child: Text('Sao chép FEN')),
             PopupMenuItem(value: 'pgn', child: Text('Sao chép PGN')),
             PopupMenuItem(value: 'load', child: Text('Nhập FEN/PGN')),

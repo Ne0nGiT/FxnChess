@@ -1,0 +1,6 @@
+name: fxnchess_server
+publish_to: none
+environment:
+  sdk: ^3.5.0
+dependencies:
+  crypto: ^3.0.0
