@@ -9,7 +9,7 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: subosito/flutter-action@v2
         with: { channel: stable }
-      - run: flutter create --platforms=android --project-name fxnchess . && rm -f test/widget_test.dart
+      - run: flutter create --platforms=android,web --project-name fxnchess . && rm -f test/widget_test.dart
       - run: sudo apt-get update && sudo apt-get install -y stockfish
       - run: flutter test
       - run: cd server && dart pub get && dart compile exe bin/server.dart -o /tmp/server
@@ -24,3 +24,23 @@ jobs:
       - run: flutter build apk --release --target-platform android-arm64
       - uses: actions/upload-artifact@v4
         with: { name: fxnchess-apk, path: build/app/outputs/flutter-apk/app-release.apk }
+      - name: Add Stockfish.js (web)
+        run: |
+          cd /tmp && npm pack stockfish && tar xzf stockfish-*.tgz
+          js=$(find package -name '*lite-single*.js' | head -1)
+          mkdir -p $GITHUB_WORKSPACE/web/stockfish
+          cp "$js" $GITHUB_WORKSPACE/web/stockfish/sf.js
+          cp "${js%.js}.wasm" $GITHUB_WORKSPACE/web/stockfish/sf.wasm
+      - run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
+      - run: cp build/app/outputs/flutter-apk/app-release.apk build/web/fxnchess.apk
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: build/web }
+  deploy:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

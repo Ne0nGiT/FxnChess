@@ -17,6 +17,11 @@ import 'package:fxnchess/vfx.dart';
 int perft(Position p, int d) =>
     d == 0 ? 1 : p.legal().fold(0, (n, m) => n + perft(p.apply(m), d - 1));
 
+Future<void> openPlay(WidgetTester tester) async {
+  await tester.tap(find.byIcon(Icons.sports_esports_outlined));
+  await tester.pump(const Duration(milliseconds: 300));
+}
+
 void main() {
   sfxEnabled = false;
   test('Elo and persistence', () async {
@@ -97,6 +102,7 @@ void main() {
 
   testWidgets('checkmate plays the animation, then the result', (tester) async {
     await tester.pumpWidget(const FxnChess());
+    await openPlay(tester);
     for (final i in [53, 45, 12, 28, 54, 38, 3, 39]) {
       await tester.tap(find.byKey(ValueKey(i)));
       await tester.pump(const Duration(milliseconds: 200));
@@ -134,6 +140,7 @@ void main() {
 
   testWidgets('queued premoves run in order', (tester) async {
     await tester.pumpWidget(const FxnChess());
+    await openPlay(tester);
     for (final i in [12, 28, 28, 36, 51, 35, 48, 40]) {
       await tester.tap(find.byKey(ValueKey(i)));
       await tester.pump(const Duration(milliseconds: 300));
@@ -179,6 +186,7 @@ void main() {
     for (final size in const [Size(360, 640), Size(1280, 720)]) {
       tester.view.physicalSize = size;
       await tester.pumpWidget(FxnChess(key: ValueKey(size)));
+      await openPlay(tester);
       await tester.tap(find.byKey(const ValueKey(52)));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey(36)));

@@ -1,24 +1,15 @@
 import 'dart:convert';
-import 'dart:io';
+import 'package:http/http.dart' as http;
 
 typedef RemoteGame = ({String title, String date, String pgn});
 const _limit = 20;
 
 Future<String> _get(Uri url, String accept) async {
-  final client = HttpClient()
-    ..userAgent = 'FxnChess'
-    ..connectionTimeout = const Duration(seconds: 10);
-  try {
-    final request = await client.getUrl(url);
-    request.headers.set('Accept', accept);
-    final response = await request.close().timeout(const Duration(seconds: 20));
-    if (response.statusCode == 404) throw 'Không tìm thấy người chơi';
-    if (response.statusCode == 429) throw 'Bị giới hạn, thử lại sau 1 phút';
-    if (response.statusCode != 200) throw 'Lỗi máy chủ ${response.statusCode}';
-    return await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 30));
-  } finally {
-    client.close(force: true);
-  }
+  final response = await http.get(url, headers: {'Accept': accept}).timeout(const Duration(seconds: 30));
+  if (response.statusCode == 404) throw 'Không tìm thấy người chơi';
+  if (response.statusCode == 429) throw 'Bị giới hạn, thử lại sau 1 phút';
+  if (response.statusCode != 200) throw 'Lỗi máy chủ ${response.statusCode}';
+  return utf8.decode(response.bodyBytes);
 }
 
 String _day(int ms) => DateTime.fromMillisecondsSinceEpoch(ms).toString().substring(0, 10);

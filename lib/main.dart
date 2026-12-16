@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'analysis.dart';
+import 'bot_picker.dart';
 import 'bots.dart';
 import 'chess.dart';
 import 'clock.dart';
@@ -14,6 +15,7 @@ import 'pgn.dart';
 import 'profile_page.dart';
 import 'puzzle_page.dart';
 import 'review_page.dart';
+import 'shell.dart';
 import 'shop_page.dart';
 import 'skins.dart';
 import 'store.dart';
@@ -47,7 +49,7 @@ class _AppState extends State<FxnChess> {
         theme: _theme(Brightness.light),
         darkTheme: _theme(Brightness.dark),
         themeMode: mode,
-        home: GamePage(
+        home: Shell(
           onTheme: (dark) => setState(() {
             mode = dark ? ThemeMode.light : ThemeMode.dark;
             store.theme = mode.index;
@@ -74,7 +76,7 @@ class _GameState extends State<GamePage> {
   final tick = ValueNotifier(0);
   Timer? ticker;
   String? flagged;
-  final engine = Engine();
+  Engine get engine => sharedEngine;
   bool rated = true, showEval = false;
   Eval? eval;
   String evalKey = '';
@@ -99,6 +101,26 @@ class _GameState extends State<GamePage> {
     super.initState();
     life = AppLifecycleListener(onInactive: _persist);
     _restore();
+    openGame.addListener(_onOpenGame);
+    newGameRequest.addListener(_onNewGame);
+    // The tab may have been opened by a request made before this screen existed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onOpenGame();
+      _onNewGame();
+    });
+  }
+
+  void _onOpenGame() {
+    final pgn = openGame.value;
+    if (pgn == null || !mounted) return;
+    openGame.value = null;
+    _loadSaved(pgn);
+  }
+
+  void _onNewGame() {
+    if (!newGameRequest.value || !mounted) return;
+    newGameRequest.value = false;
+    _newGame();
   }
 
   void _restore() {
@@ -203,6 +225,8 @@ class _GameState extends State<GamePage> {
 
   @override
   void dispose() {
+    openGame.removeListener(_onOpenGame);
+    newGameRequest.removeListener(_onNewGame);
     life.dispose();
     bubbleTimer?.cancel();
     ticker?.cancel();
@@ -247,10 +271,7 @@ class _GameState extends State<GamePage> {
       );
 
   Future<void> _newGame() async {
-    final elo = await _pick('Đối thủ (bỏ ván đang đấu máy = thua)', {
-      '2 người chơi': 0,
-      for (final b in bots) '${b.face} ${b.name} · ${b.elo == maxElo ? 'Tối đa' : '~${b.elo}'}': b.elo,
-    });
+    final elo = await pickBot(context);
     if (elo == null || !mounted) return;
     final color = elo == 0 ? false : await _pick('Bạn cầm quân', {'Trắng': false, 'Đen': true});
     if (color == null || !mounted) return;
@@ -892,10 +913,7 @@ class _GameState extends State<GamePage> {
         '${game.pos.white ? 'Trắng' : 'Đen'} đi${game.pos.inCheck ? ' (đang bị chiếu)' : ''}';
     return Scaffold(
       appBar: AppBar(title: const Text('FxnChess'), actions: [
-        IconButton(tooltip: 'Câu đố', icon: const Icon(Icons.extension), onPressed: _openPuzzles),
         IconButton(tooltip: 'Phân tích', icon: const Icon(Icons.insights), onPressed: _review),
-        IconButton(
-            tooltip: 'Hồ sơ', icon: const Icon(Icons.person), onPressed: _openProfile),
         PopupMenuButton<String>(
           onSelected: _menu,
           itemBuilder: (_) => const [

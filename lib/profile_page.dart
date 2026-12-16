@@ -5,7 +5,8 @@ import 'store.dart';
 
 /// Pops with the PGN of a saved game when one is tapped.
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key});
+  const ProfilePage({this.onPick, super.key});
+  final void Function(String pgn)? onPick; // set when shown as a tab
   @override
   State<ProfilePage> createState() => _ProfileState();
 }
@@ -66,7 +67,9 @@ class _ProfileState extends State<ProfilePage> {
                     ? null
                     : const TextStyle(color: Colors.red)),
             subtitle: Text(g['date']),
-            onTap: () => Navigator.pop(context, g['pgn'] as String),
+            onTap: () => widget.onPick != null
+                ? widget.onPick!(g['pgn'] as String)
+                : Navigator.pop(context, g['pgn'] as String),
           ),
       ]),
     );

@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'analysis.dart';
 import 'chess.dart';
+import 'uci.dart';
 import 'pgn.dart';
 
 const maxElo = 3200;
@@ -15,40 +14,25 @@ String uci(Move m) => '${sq(m.from)}${sq(m.to)}${m.promo}';
 
 class Engine {
   String? path;
-  Process? _process;
+  Uci? _uci;
   late Stream<String> _lines;
   Future<void> _busy = Future.value();
   final _random = Random();
 
-  String _find() {
-    if (path != null) return path!;
-    if (Platform.isAndroid) {
-      // Binaries can only run from the native library folder; libflutter.so lives there.
-      final maps = File('/proc/self/maps').readAsStringSync();
-      final dir = RegExp(r'\s(/\S+)/libflutter\.so').firstMatch(maps)![1];
-      return '$dir/libstockfish.so';
-    }
-    final name = Platform.isWindows ? 'stockfish.exe' : 'stockfish';
-    final local = '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}$name';
-    return File(local).existsSync() ? local : name;
-  }
-
-  void _send(String command) => _process!.stdin.writeln(command);
+  void _send(String command) => _uci!.send(command);
 
   Future<String> _ask(String command, String prefix, [void Function(String)? each]) {
     final reply = _lines.firstWhere((line) {
       each?.call(line);
       return line.startsWith(prefix);
-    }).timeout(const Duration(seconds: 20));
+    }).timeout(const Duration(seconds: 40));
     _send(command);
     return reply;
   }
 
   Future<void> _start() async {
-    final p = await Process.start(_find(), []);
-    p.stderr.drain<void>();
-    _lines = p.stdout.transform(utf8.decoder).transform(const LineSplitter()).asBroadcastStream();
-    _process = p;
+    _uci = await openUci(path);
+    _lines = _uci!.lines.asBroadcastStream();
     await _ask('uci', 'uciok');
     _send('setoption name Threads value 1');
     _send('setoption name Hash value 16');
@@ -83,7 +67,7 @@ class Engine {
     if (p.legal().isEmpty) return Future.value(Eval(cp: p.inCheck ? -10000 * sign : 0));
     final position = _position(game, ply);
     return _queue(() async {
-      if (_process == null) await _start();
+      if (_uci == null) await _start();
       _send('setoption name UCI_LimitStrength value false');
       _send('setoption name MultiPV value 2');
       _send(position);
@@ -104,7 +88,7 @@ class Engine {
   Future<Move> _search(String position, List<Move> legal, int elo) async {
     // Beginners blunder: below 1000, some moves are purely random.
     if (_random.nextDouble() < (1000 - elo) / 1000) return legal[_random.nextInt(legal.length)];
-    if (_process == null) await _start();
+    if (_uci == null) await _start();
     final weak = elo < _floor, limited = !weak && elo < maxElo;
     _send('setoption name UCI_LimitStrength value $limited');
     if (limited) _send('setoption name UCI_Elo value $elo');
@@ -130,7 +114,9 @@ class Engine {
   }
 
   void dispose() {
-    _process?.kill();
-    _process = null;
+    _uci?.kill();
+    _uci = null;
   }
 }
+
+final sharedEngine = Engine();

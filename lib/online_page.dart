@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart' show uci;
@@ -18,11 +18,11 @@ class OnlinePage extends StatefulWidget {
 }
 
 class _OnlineState extends State<OnlinePage> {
-  late final url = TextEditingController(text: store.users['server'] ?? 'fxnchess.onrender.com');
+  static const _server = 'wss://fxnchess.onrender.com'; // fixed on purpose
   final room = TextEditingController();
   final controls = timeControls.where((t) => t.$2 > 0).toList();
   late var control = controls[2];
-  WebSocket? socket;
+  WebSocketChannel? socket;
   Timer? ticker;
   Game game = Game();
   List<int> left = [0, 0];
@@ -37,6 +37,7 @@ class _OnlineState extends State<OnlinePage> {
   @override
   void initState() {
     super.initState();
+    Future.microtask(_connect);
     ticker = Timer.periodic(const Duration(milliseconds: 200), (_) {
       if (playing) setState(() {});
     });
@@ -46,32 +47,26 @@ class _OnlineState extends State<OnlinePage> {
   void dispose() {
     closed = true;
     ticker?.cancel();
-    socket?.close();
-    url.dispose();
+    socket?.sink.close();
     room.dispose();
     super.dispose();
   }
 
   Future<void> _connect() async {
-    var address = url.text.trim();
-    if (connecting || closed || address.isEmpty) return;
-    if (!address.contains('://')) address = 'wss://$address';
-    address = address.replaceFirst(RegExp('^http'), 'ws');
+    if (connecting || closed) return;
     setState(() {
       connecting = true;
       status = 'Đang kết nối (server ngủ có thể mất khoảng 1 phút)…';
     });
     try {
-      final s = await WebSocket.connect(address).timeout(const Duration(seconds: 90));
+      final s = WebSocketChannel.connect(Uri.parse(_server));
+      await s.ready.timeout(const Duration(seconds: 90));
       if (closed) {
-        s.close();
+        s.sink.close();
         return;
       }
-      s.pingInterval = const Duration(seconds: 10);
       socket = s;
-      store.users['server'] = url.text.trim();
-      store.save();
-      s.listen(_receive, onDone: _lost, onError: (_) {});
+      s.stream.listen(_receive, onDone: _lost, onError: (_) {});
       _send({'t': 'hello', 'name': store.profile.name, 'token': store.users['token'], 'vfx': store.vfx});
     } catch (_) {
       status = 'Không kết nối được';
@@ -89,7 +84,7 @@ class _OnlineState extends State<OnlinePage> {
     Future.delayed(const Duration(seconds: 3), _connect);
   }
 
-  void _send(Map<String, Object?> message) => socket?.add(jsonEncode(message));
+  void _send(Map<String, Object?> message) => socket?.sink.add(jsonEncode(message));
 
   void _receive(dynamic data) {
     if (!mounted) return;
@@ -285,14 +280,9 @@ class _OnlineState extends State<OnlinePage> {
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(children: [
-              if (socket == null && !playing) ...[
-                TextField(
-                    controller: url,
-                    decoration: const InputDecoration(labelText: 'Địa chỉ server')),
-                const SizedBox(height: 8),
+              if (socket == null && !playing)
                 FilledButton(
-                    onPressed: connecting ? null : _connect, child: const Text('Kết nối')),
-              ],
+                    onPressed: connecting ? null : _connect, child: const Text('Kết nối lại')),
               SelectableText(status, textAlign: TextAlign.center),
               if (white != null) ...[
                 _clock(!white!),
