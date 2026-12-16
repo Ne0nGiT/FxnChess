@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fxnchess/analysis.dart';
+import 'package:fxnchess/bots.dart';
 import 'package:fxnchess/chess.dart';
+import 'package:fxnchess/puzzle_page.dart';
 import 'package:fxnchess/engine.dart';
 import 'package:fxnchess/main.dart';
 import 'package:fxnchess/online.dart';
@@ -78,10 +80,11 @@ void main() {
   });
 
   test('buying charges once', () {
-    final s = Store();
-    s.buy('b_wood', 1000);
-    s.buy('b_wood', 1000);
-    expect(s.coins, 999999999 - 1000);
+    final s = Store()..coins = 1500;
+    expect(s.buy('b_wood', 1000), isTrue);
+    expect(s.buy('b_wood', 1000), isTrue);
+    expect(s.coins, 500);
+    expect(s.buy('p_gold', 800), isFalse);
   });
 
   test('soundboard holds at most 10', () {
@@ -103,6 +106,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ván cờ kết thúc'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('Lichess puzzle format: solver moves from the end of the PGN', () {
+    final p = Puzzle({
+      'game': {
+        'pgn': 'd4 Nf6 Nf3 g6 Nc3 Bg7 e4 d6 Be3 Nc6 d5 Nb8 Qd2 O-O O-O-O c5 Bh6 a6 a4 b5 '
+            'axb5 axb5 Bxb5 Ra1+ Nb1 Nxe4 Qe3 Nxf2'
+      },
+      'puzzle': {'id': '8KtG9', 'rating': 1512, 'solution': ['h6g7', 'g8g7', 'e3f2'], 'themes': []},
+    });
+    final g = p.start();
+    expect(g.pos.white, isTrue);
+    for (final move in p.solution) {
+      final found = g.pos.legal().where((m) => uci(m) == move);
+      expect(found, isNotEmpty, reason: move);
+      g.play(found.first);
+    }
+  });
+
+  test('material and captured pieces', () {
+    final p = Game().pos;
+    expect(material(p, true), 39);
+    expect(lost(p, true), '');
+    expect(lost(Position.fen('4k3/8/8/8/8/8/8/4K2R w - - 0 1'), true), 'qrbbnnpppppppp');
   });
 
   testWidgets('queued premoves run in order', (tester) async {

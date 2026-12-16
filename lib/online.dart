@@ -81,3 +81,9 @@ Future<List<RemoteGame>> fetchGames(bool lichess, String user) async {
   }
   return games.take(_limit).toList();
 }
+
+/// 20 random puzzles from the Lichess puzzle database (CC0).
+Future<List<Map<String, dynamic>>> fetchPuzzleBatch() async {
+  final body = await _get(Uri.parse('https://lichess.org/api/puzzle/batch/mix?nb=20'), 'application/json');
+  return List<Map<String, dynamic>>.from(jsonDecode(body)['puzzles']);
+}

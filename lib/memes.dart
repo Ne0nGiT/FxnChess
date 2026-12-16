@@ -19,7 +19,7 @@ const memePacks = <MemePack>[
   (
     id: 'm_alien',
     name: 'Witty Alien',
-    price: 1000,
+    price: 200,
     sounds: {'alien_gambit': 'Alien Gambit', 'beat_magnus': 'Beat Magnus'}
   ),
 ];

@@ -40,7 +40,9 @@ class Store {
   List<Map<String, dynamic>> games = [];
   Map<String, dynamic>? current;
   Map<String, String> users = {};
-  int coins = 999999999; // unlimited dev currency
+  int coins = 0, puzzleRating = 1200, puzzleSolved = 0;
+  List<Map<String, dynamic>> puzzles = [];
+  List<String> done = [];
   Set<String> owned = {};
   String board = 'b_slate', pieces = 'p_basic';
 
@@ -79,7 +81,12 @@ class Store {
       games = List<Map<String, dynamic>>.from(j['games']);
       current = j['current'];
       users = Map<String, String>.from(j['users'] ?? {});
-      coins = j['coins'] ?? coins;
+      coins = j['coins'] ?? 0;
+      if (coins > 100000) coins = 0; // drop the old unlimited dev coins
+      puzzleRating = j['pr'] ?? 1200;
+      puzzleSolved = j['ps'] ?? 0;
+      puzzles = List<Map<String, dynamic>>.from(j['puzzles'] ?? []);
+      done = List<String>.from(j['done'] ?? []);
       owned = Set<String>.from(j['owned'] ?? []);
       board = j['board'] ?? board;
       pieces = j['pieces'] ?? pieces;
@@ -109,6 +116,10 @@ class Store {
         'current': current,
         'users': users,
         'coins': coins,
+        'pr': puzzleRating,
+        'ps': puzzleSolved,
+        'puzzles': puzzles,
+        'done': done,
         'owned': owned.toList(),
         'board': board,
         'pieces': pieces,

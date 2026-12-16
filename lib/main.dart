@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'analysis.dart';
+import 'bots.dart';
 import 'chess.dart';
 import 'clock.dart';
 import 'engine.dart';
@@ -11,6 +12,7 @@ import 'memes.dart';
 import 'online_page.dart';
 import 'pgn.dart';
 import 'profile_page.dart';
+import 'puzzle_page.dart';
 import 'review_page.dart';
 import 'shop_page.dart';
 import 'skins.dart';
@@ -77,6 +79,12 @@ class _GameState extends State<GamePage> {
   Eval? eval;
   String evalKey = '';
   bool mate = false; // checkmate animation is showing
+  int? viewPly; // browsing an earlier position
+  (int, int)? hint;
+  String taken = ''; // piece just captured, for the fade-out
+  String? bubble;
+  Timer? bubbleTimer;
+  bool get viewing => viewPly != null;
   String? sourcePgn; // keeps player names for review
   int owner = 0;
   late final AppLifecycleListener life;
@@ -147,6 +155,11 @@ class _GameState extends State<GamePage> {
       final p = store.profiles[owner];
       final delta = p.record(botElo, score);
       note = '\nElo ${p.elo} (${delta >= 0 ? '+' : ''}$delta)';
+      if (score == 1) {
+        final reward = 20 + botElo ~/ 20;
+        store.coins += reward;
+        note += '\n+$reward xu';
+      }
       rated = false;
     }
     store.addGame(botElo > 0 ? 'Máy $botElo · $result' : result, toPgn(game, result), counted);
@@ -191,6 +204,7 @@ class _GameState extends State<GamePage> {
   @override
   void dispose() {
     life.dispose();
+    bubbleTimer?.cancel();
     ticker?.cancel();
     tick.dispose();
     engine.dispose();
@@ -213,6 +227,8 @@ class _GameState extends State<GamePage> {
         rated = !showEval;
         sourcePgn = null;
         mate = false;
+        viewPly = hint = bubble = null;
+        taken = '';
         owner = store.active;
         _persist();
       });
@@ -233,7 +249,7 @@ class _GameState extends State<GamePage> {
   Future<void> _newGame() async {
     final elo = await _pick('Đối thủ (bỏ ván đang đấu máy = thua)', {
       '2 người chơi': 0,
-      for (final e in botLevels) e == maxElo ? 'Máy: tối đa' : 'Máy: ~$e Elo': e,
+      for (final b in bots) '${b.face} ${b.name} · ${b.elo == maxElo ? 'Tối đa' : '~${b.elo}'}': b.elo,
     });
     if (elo == null || !mounted) return;
     final color = elo == 0 ? false : await _pick('Bạn cầm quân', {'Trắng': false, 'Đen': true});
@@ -244,6 +260,7 @@ class _GameState extends State<GamePage> {
     botElo = elo;
     botWhite = color;
     _load(Game(), ChessClock(Duration(minutes: t.$1), Duration(seconds: t.$2)));
+    if (elo > 0) _say(sayLine('start'));
     _botMove();
   }
 
@@ -277,6 +294,7 @@ class _GameState extends State<GamePage> {
       animate = false;
       flagged = null;
       mate = false;
+      viewPly = hint = null;
       queue.clear();
       rated = false; // take-backs make the game unrated
       _persist();
@@ -335,6 +353,10 @@ class _GameState extends State<GamePage> {
   }
 
   void _tap(int i) {
+    if (viewing) {
+      setState(() => viewPly = null);
+      return;
+    }
     if (over != null) return;
     final s = selected, w = game.pos.white;
     if (!botTurn && s != null && game.pos.legal(s).any((m) => m.to == i)) {
@@ -387,9 +409,12 @@ class _GameState extends State<GamePage> {
       sourcePgn = null;
       selected = null;
       animate = slide;
+      taken = pos.board[m.to];
+      viewPly = hint = null;
       _persist();
     });
     final result = over;
+    if (result == null) _react(pos.white, capture, g.pos.inCheck);
     if (result != null) return _finish(result);
     playSfx(g.pos.inCheck
         ? 'check'
@@ -413,6 +438,13 @@ class _GameState extends State<GamePage> {
     queue.clear();
     playSfx('end');
     final note = _record(result);
+    var verdict = 'Ván cờ kết thúc';
+    if (botElo > 0) {
+      final botWon = result.startsWith(botWhite ? 'Trắng' : 'Đen');
+      final drawn = result.startsWith('Hòa');
+      verdict = drawn ? 'Hòa' : (botWon ? 'Thua cuộc' : 'Chiến thắng 🎉');
+      _say(sayLine(drawn ? 'draw' : (botWon ? 'win' : 'defeat')));
+    }
     final animated = result.endsWith(': chiếu hết') && store.vfx != 'v_none';
     if (animated) setState(() => mate = true);
     await Future.delayed(Duration(milliseconds: animated ? 2600 : 250));
@@ -420,7 +452,7 @@ class _GameState extends State<GamePage> {
     showDialog(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Ván cờ kết thúc'),
+        title: Text(verdict),
         content: Text('$result$note'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Xem bàn cờ')),
@@ -441,6 +473,64 @@ class _GameState extends State<GamePage> {
       ),
     );
   }
+
+  void _react(bool moverWhite, bool capture, bool check) {
+    if (botElo == 0 || Random().nextDouble() > .6) return;
+    final byBot = isBot(moverWhite);
+    final key = check ? (byBot ? 'check' : null) : (capture ? (byBot ? 'gloat' : 'lose') : null);
+    if (key != null) _say(sayLine(key));
+  }
+
+  void _say(String text) {
+    bubbleTimer?.cancel();
+    setState(() => bubble = text);
+    bubbleTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => bubble = null);
+    });
+  }
+
+  Future<void> _hint() async {
+    if (over != null || viewing || botTurn) return;
+    if (botElo > 0 && rated) {
+      setState(() {
+        rated = false;
+        _persist();
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Dùng gợi ý: ván này không tính Elo')));
+    }
+    final e0 = epoch, n = game.moves.length;
+    try {
+      final best = (await engine.analyse(game, n, 500)).best;
+      if (mounted && best.length >= 4 && e0 == epoch && n == game.moves.length) {
+        setState(() => hint = (sqIndex(best.substring(0, 2)), sqIndex(best.substring(2, 4))));
+      }
+    } catch (_) {
+      // No engine, no hint.
+    }
+  }
+
+  Future<void> _resign() async {
+    if (over != null || game.moves.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Đầu hàng?'),
+        content: Text(botElo > 0 && rated ? 'Ván này tính Elo, bạn sẽ bị tính thua.' : 'Bạn chắc chắn chứ?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Hủy')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Đầu hàng')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted || over != null) return;
+    final loserWhite = botElo > 0 ? !botWhite : game.pos.white;
+    setState(() => flagged = '${loserWhite ? 'Đen' : 'Trắng'} thắng: ${loserWhite ? 'Trắng' : 'Đen'} đầu hàng');
+    _finish(flagged!);
+  }
+
+  Future<void> _openPuzzles() => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => const PuzzlePage()));
 
   Future<void> _updateEval(String key) async {
     try {
@@ -479,6 +569,10 @@ class _GameState extends State<GamePage> {
 
   Future<void> _menu(String action) async {
     if (action == 'eval') return _toggleEval();
+    if (action == 'theme') {
+      widget.onTheme(Theme.of(context).brightness == Brightness.dark);
+      return;
+    }
     if (action == 'online') return _openOnline();
     if (action == 'play') return _openPlay();
     if (action == 'shop') return _openShop();
@@ -513,24 +607,141 @@ class _GameState extends State<GamePage> {
     }
   }
 
-  Widget _clock(bool white) => ValueListenableBuilder(
-        valueListenable: tick,
-        builder: (context, _, __) => Chip(
-          avatar: Icon(white == game.pos.white ? Icons.timer : Icons.timer_outlined),
-          label: Text('${white ? 'Trắng' : 'Đen'}  ${clockText(clock.remaining(white, game.pos.white))}',
-              style: Theme.of(context).textTheme.titleLarge),
+  Widget _player(bool white) {
+    final pos = viewing ? game.history[viewPly!] : game.pos, bot = isBot(white);
+    final persona = bot ? botFor(botElo) : null;
+    final name = persona != null
+        ? '${persona.face} ${persona.name}'
+        : (botElo > 0 ? store.profile.name : (white ? 'Trắng' : 'Đen'));
+    final grabbed = lost(pos, !white).split('').map((t) => glyph[t]!).join();
+    final diff = material(pos, white) - material(pos, !white);
+    final theme = Theme.of(context);
+    return ValueListenableBuilder(
+      valueListenable: tick,
+      builder: (context, _, __) {
+        final active = clock.running && game.pos.white == white && over == null;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 250),
+                child: bot && bubble != null
+                    ? Container(
+                        key: ValueKey(bubble),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                            color: theme.colorScheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(12)),
+                        child: Text(bubble!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      )
+                    : Text('$grabbed${diff > 0 ? '  +$diff' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontFamily: 'Pieces', fontSize: 16)),
+              ),
+            ),
+            if (clock.timed)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                    color: active
+                        ? theme.colorScheme.primaryContainer
+                        : theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8)),
+                child: Text(clockText(clock.remaining(white, game.pos.white)),
+                    style: theme.textTheme.titleMedium),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+
+  List<String> _sans = [];
+  int _sansEpoch = -1;
+
+  List<String> get sans {
+    if (_sansEpoch != epoch || _sans.length > game.moves.length) {
+      _sans = [];
+      _sansEpoch = epoch;
+    }
+    while (_sans.length < game.moves.length) {
+      final i = _sans.length, next = game.history[i + 1];
+      _sans.add('${san(game.history[i], game.moves[i])}'
+          '${next.inCheck ? (next.legal().isEmpty ? '#' : '+') : ''}');
+    }
+    return _sans;
+  }
+
+  Widget _moves() {
+    final list = sans, n = list.length, cur = viewPly ?? n;
+    void go(int ply) => setState(() => viewPly = ply >= n ? null : ply);
+    return SizedBox(
+      height: 36,
+      child: Row(children: [
+        IconButton(
+            padding: EdgeInsets.zero,
+            onPressed: cur > 0 ? () => go(cur - 1) : null,
+            icon: const Icon(Icons.chevron_left)),
+        Expanded(
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            reverse: true, // newest move stays in view
+            itemCount: n,
+            itemBuilder: (_, k) {
+              final i = n - 1 - k, on = i + 1 == cur;
+              return GestureDetector(
+                onTap: () => go(i + 1),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Center(
+                    child: Text('${i.isEven ? '${i ~/ 2 + 1}. ' : ''}${list[i]}',
+                        style: TextStyle(
+                            fontWeight: on ? FontWeight.bold : FontWeight.normal,
+                            color: on ? Theme.of(context).colorScheme.primary : null)),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
-      );
+        IconButton(
+            padding: EdgeInsets.zero,
+            onPressed: cur < n ? () => go(cur + 1) : null,
+            icon: const Icon(Icons.chevron_right)),
+      ]),
+    );
+  }
+
+  Widget _action(IconData icon, String label, VoidCallback? onTap, {Color? color}) {
+    final off = onTap == null, c = off ? Theme.of(context).disabledColor : color;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, color: c),
+          Text(label, style: TextStyle(fontSize: 11, color: c)),
+        ]),
+      ),
+    );
+  }
 
   Widget _board() => LayoutBuilder(builder: (context, box) {
-        final s = box.maxWidth / 8, pos = game.pos, done = over != null;
-        final last = game.moves.isEmpty ? null : game.moves.last;
+        final s = box.maxWidth / 8, done = over != null || viewing;
+        final pos = viewing ? game.history[viewPly!] : game.pos;
+        final upto = viewPly ?? game.moves.length;
+        final last = upto == 0 ? null : game.moves[upto - 1];
         final targets = selected == null ? <int>{} : {for (final m in pos.legal(selected)) m.to};
         final check = pos.inCheck ? pos.board.indexOf(pos.white ? 'K' : 'k') : -1;
-        final checkers = mate && check >= 0 ? pos.checkers() : const <int>[];
+        final checkers = mate && !viewing && check >= 0 ? pos.checkers() : const <int>[];
         final attacker = checkers.contains(last?.to) ? last!.to : checkers.firstOrNull;
         final slide = <int, int>{};
-        if (animate && last != null) {
+        if (animate && !viewing && last != null) {
           slide[last.to] = last.from;
           if (pos.board[last.to].toLowerCase() == 'k' && (last.to - last.from).abs() == 2) {
             slide[(last.from + last.to) ~/ 2] = last.to > last.from ? last.from + 3 : last.from - 4;
@@ -550,6 +761,10 @@ class _GameState extends State<GamePage> {
             color = Color.alphaBlend(const Color(0x66E8C547), color);
           }
           if (i == selected) color = Color.alphaBlend(const Color(0x8833A06F), color);
+          final h = hint;
+          if (h != null && (i == h.$1 || i == h.$2)) {
+            color = Color.alphaBlend(const Color(0x88F5B301), color);
+          }
           if (queue.any((m) => m.from == i || m.to == i)) {
             color = Color.alphaBlend(const Color(0x99B0468C), color);
           }
@@ -596,6 +811,10 @@ class _GameState extends State<GamePage> {
             childWhenDragging: const SizedBox.expand(),
             child: view,
           );
+          w = AnimatedScale(
+              scale: i == selected ? 1.14 : 1.0,
+              duration: const Duration(milliseconds: 120),
+              child: w);
           final from = slide[i];
           if (from != null) {
             w = TweenAnimationBuilder<Offset>(
@@ -614,6 +833,20 @@ class _GameState extends State<GamePage> {
         final order = [for (var i = 0; i < 64; i++) if (!slide.containsKey(i)) i, ...slide.keys];
         return Stack(clipBehavior: Clip.none, children: [
           for (var i = 0; i < 64; i++) place(i, square(i)),
+          if (animate && !viewing && taken != '' && last != null)
+            place(
+              last.to,
+              IgnorePointer(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey('ghost${game.moves.length}'),
+                  tween: Tween(begin: 1, end: 0),
+                  duration: const Duration(milliseconds: 260),
+                  builder: (_, v, child) =>
+                      Opacity(opacity: v, child: Transform.scale(scale: .6 + .4 * v, child: child)),
+                  child: Center(child: pieceText(taken, s * .76)),
+                ),
+              ),
+            ),
           for (final i in order)
             place(
               i,
@@ -652,17 +885,21 @@ class _GameState extends State<GamePage> {
       _updateEval(key);
     }
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final status = over ??
+    final status = viewing
+        ? 'Đang xem lại · chạm bàn cờ để quay về'
+        : over ??
         (botTurn ? 'Máy đang nghĩ…' : null) ??
         '${game.pos.white ? 'Trắng' : 'Đen'} đi${game.pos.inCheck ? ' (đang bị chiếu)' : ''}';
     return Scaffold(
       appBar: AppBar(title: const Text('FxnChess'), actions: [
+        IconButton(tooltip: 'Câu đố', icon: const Icon(Icons.extension), onPressed: _openPuzzles),
         IconButton(tooltip: 'Phân tích', icon: const Icon(Icons.insights), onPressed: _review),
         IconButton(
             tooltip: 'Hồ sơ', icon: const Icon(Icons.person), onPressed: _openProfile),
         PopupMenuButton<String>(
           onSelected: _menu,
           itemBuilder: (_) => const [
+            PopupMenuItem(value: 'theme', child: Text('Đổi giao diện sáng/tối')),
             PopupMenuItem(value: 'eval', child: Text('Bật/tắt thanh lợi thế')),
             PopupMenuItem(value: 'online', child: Text('Tải ván Chess.com/Lichess')),
             PopupMenuItem(value: 'shop', child: Text('Cửa hàng')),
@@ -672,11 +909,6 @@ class _GameState extends State<GamePage> {
             PopupMenuItem(value: 'load', child: Text('Nhập FEN/PGN')),
           ],
         ),
-        IconButton(
-          tooltip: 'Đổi giao diện sáng/tối',
-          icon: Icon(dark ? Icons.light_mode : Icons.dark_mode),
-          onPressed: () => widget.onTheme(dark),
-        ),
       ]),
       body: SafeArea(
         child: LayoutBuilder(builder: (context, box) {
@@ -684,30 +916,18 @@ class _GameState extends State<GamePage> {
           final controls = Column(mainAxisSize: MainAxisSize.min, children: [
             Text(status,
                 style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-              FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.tertiary,
-                      foregroundColor: Theme.of(context).colorScheme.onTertiary),
-                  onPressed: _openPlay,
-                  icon: const Icon(Icons.public),
-                  label: const Text('Chơi online')),
-              FilledButton.icon(
-                  onPressed: _newGame, icon: const Icon(Icons.add), label: const Text('Ván mới')),
-              OutlinedButton.icon(
-                  onPressed: () => setState(() {
-                        flipped = !flipped;
-                        animate = false;
-                      }),
-                  icon: const Icon(Icons.swap_vert),
-                  label: const Text('Lật bàn')),
-              OutlinedButton.icon(
-                  onPressed: game.moves.isEmpty
-                      ? null
-                      : _undo,
-                  icon: const Icon(Icons.undo),
-                  label: const Text('Đi lại')),
+            const SizedBox(height: 8),
+            Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.spaceEvenly, children: [
+              _action(Icons.public, 'Online', _openPlay, color: Theme.of(context).colorScheme.tertiary),
+              _action(Icons.add_circle_outline, 'Ván mới', _newGame),
+              _action(Icons.swap_vert, 'Lật bàn', () => setState(() {
+                    flipped = !flipped;
+                    animate = false;
+                  })),
+              _action(Icons.lightbulb_outline, 'Gợi ý', botTurn || over != null ? null : _hint),
+              _action(Icons.flag_outlined, 'Đầu hàng',
+                  over != null || game.moves.isEmpty ? null : _resign),
+              _action(Icons.undo, 'Đi lại', game.moves.isEmpty ? null : _undo),
             ]),
             SoundPanel(), // not const: must rebuild after visiting the shop
           ]);
@@ -717,9 +937,10 @@ class _GameState extends State<GamePage> {
                 padding: const EdgeInsets.all(8),
                 child: Column(children: [
                   if (showEval) EvalBar(eval),
-                  if (clock.timed) _clock(flipped),
+                  _player(flipped),
                   Expanded(child: Center(child: AspectRatio(aspectRatio: 1, child: _board()))),
-                  if (clock.timed) _clock(!flipped),
+                  _player(!flipped),
+                  _moves(),
                 ]),
               ),
             ),

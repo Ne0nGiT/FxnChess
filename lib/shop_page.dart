@@ -33,7 +33,7 @@ class _ShopState extends State<ShopPage> {
           onPressed: equipped
               ? null
               : () {
-                  if (!store.buy(id, price)) return;
+                  if (!store.buy(id, price)) return _poor();
                   setState(equip);
                   store.save();
                 },
@@ -59,6 +59,9 @@ class _ShopState extends State<ShopPage> {
         ),
       );
 
+  void _poor() => ScaffoldMessenger.of(context)
+      .showSnackBar(const SnackBar(content: Text('Không đủ xu. Thắng máy ở ván tính Elo để nhận xu.')));
+
   List<Widget> _pack(MemePack pack) {
     final owned = pack.price == 0 || store.owned.contains(pack.id);
     return [
@@ -69,7 +72,7 @@ class _ShopState extends State<ShopPage> {
             ? null
             : FilledButton.tonal(
                 onPressed: () {
-                  if (!store.buy(pack.id, pack.price)) return;
+                  if (!store.buy(pack.id, pack.price)) return _poor();
                   setState(() {});
                   store.save();
                 },

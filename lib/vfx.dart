@@ -5,8 +5,8 @@ import 'skins.dart';
 const vfxList = [
   (id: 'v_none', name: 'Tắt hiệu ứng', price: 0),
   (id: 'v_launch', name: 'Phóng & nện', price: 0),
-  (id: 'v_bolt', name: 'Sét đánh', price: 3000),
-  (id: 'v_hole', name: 'Hố đen', price: 6000),
+  (id: 'v_bolt', name: 'Sét đánh', price: 400),
+  (id: 'v_hole', name: 'Hố đen', price: 800),
 ];
 
 double _part(double t, double a, double b, [Curve curve = Curves.linear]) =>

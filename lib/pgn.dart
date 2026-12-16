@@ -102,3 +102,5 @@ Game parseGame(String text) {
   if (g.moves.isEmpty && fen == null) throw const FormatException('PGN');
   return g;
 }
+
+int sqIndex(String s) => (8 - int.parse(s[1])) * 8 + s.codeUnitAt(0) - 97;
